@@ -137,6 +137,60 @@ class PdfJsVendorTests(unittest.TestCase):
         css = (STATIC / "styles.css").read_text(encoding="utf-8")
         self.assertNotRegex(css, r"\.file input \{[^}]*display:\s*none")
 
+    def test_community_links(self) -> None:
+        # Header links shared with the other danted4 apps: GitHub goes to the
+        # issues page, Discord to the server's permanent invite (never a
+        # discord.com/channels link, which only opens for existing members).
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        links = re.findall(r'<a class="community-link"([^>]*)>(.*?)</a>', html, flags=re.S)
+        expected = {
+            "GitHub": "https://github.com/danted4/eaadhaar-pdf-signature-verifier/issues",
+            "Discord": "https://discord.gg/m2DGuDDx3b",
+        }
+        names = []
+        for attrs, inner in links:
+            match = re.search(r'<span class="community-name">([^<]+)</span>', inner)
+            self.assertIsNotNone(match, f"community link without a name span: {inner[-120:]}")
+            name = match.group(1)
+            names.append(name)
+            with self.subTest(name):
+                self.assertIn(name, expected)
+                url = expected[name]
+                self.assertIn(f'href="{url}"', attrs)
+                self.assertIn(f'title="{url}"', attrs)
+                self.assertIn('target="_blank"', attrs)
+                self.assertIn('rel="noopener noreferrer"', attrs)
+                self.assertRegex(inner, r'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="[^"]+"/></svg>')
+                self.assertIn('<span class="visually-hidden"> (opens in a new tab)</span>', inner)
+        self.assertEqual(sorted(names), sorted(expected))
+        self.assertNotIn("discord.com/channels", html)
+        css = (STATIC / "styles.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"\.community-link:hover,\s*\.community-link:focus-visible \{")
+        # The header (and so the links) never prints: .chrome must be in a
+        # display:none rule inside the @media print block itself.
+        start = css.index("@media print {")
+        depth, i = 0, start
+        while True:
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+            if depth == 0 and css[i - 1] == "}":
+                break
+        print_block = css[start:i]
+        hidden = [sel for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", print_block) if "display: none" in body]
+        self.assertTrue(
+            any(".chrome" in [s.strip() for s in sel.split(",")] for sel in hidden),
+            ".chrome is not hidden in @media print",
+        )
+
+    def test_issue_template_warns_about_personal_data(self) -> None:
+        # The strip invites reports; the template must tell people not to
+        # attach the e-Aadhaar, its password or the Aadhaar number.
+        template = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
+        self.assertIn("Never attach or screenshot your e-Aadhaar, its password or your Aadhaar number", template)
+        self.assertRegex(template, r"id: privacy[\s\S]*?required: true")
+        config = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "config.yml").read_text(encoding="utf-8")
+        self.assertIn("blank_issues_enabled: false", config)
+
     def test_client_upload_cap_matches_server(self) -> None:
         import sys
 

@@ -116,6 +116,76 @@ body {
   box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.18);
   flex-shrink: 0;
 }
+/* Right side of the strip: the hint pill, then the GitHub / Discord links.
+   The links keep a transparent 1px border at rest so hover/focus only
+   recolours them and nothing shifts. */
+.chrome-end { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.community {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: rgba(232, 236, 245, 0.5);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.community-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: rgba(232, 236, 245, 0.72);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.community-link svg { width: 14px; height: 14px; flex-shrink: 0; }
+.community-link:hover,
+.community-link:focus-visible {
+  color: #8fa2ff;
+  border-color: #8fa2ff;
+  outline: none;
+}
+/* Forced colours repaint the transparent resting border, so a border colour
+   change alone would not show focus there. */
+@media (forced-colors: active) {
+  .community-link:focus-visible { outline: 2px solid; outline-offset: 2px; }
+}
+/* Read by screen readers, never shown (e.g. "opens in a new tab"). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .community-text { display: none; }
+}
+/* Below this the pill would be clipped mid-word next to the links. */
+@media (max-width: 780px) {
+  .hint { display: none; }
+}
+/* Phones: icons only, with a bigger tap target. The name stays in the
+   accessibility tree (not display:none) so the link keeps its name. */
+@media (max-width: 480px) {
+  .community-link { padding: 7px 9px; }
+  .community-link .community-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 360px) {
+  .brand-sub { display: none; }
+}
 
 /* ---- Upload card */
 .panel {
@@ -620,7 +690,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 
 @media (max-width: 640px) {
   .panel { margin: 28px 12px; padding: 22px 18px 18px; }
-  .hint { display: none; }
   .docbar { flex-wrap: wrap; }
 }
 

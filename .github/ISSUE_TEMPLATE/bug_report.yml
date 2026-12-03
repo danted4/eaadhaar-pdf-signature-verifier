@@ -1,0 +1,46 @@
+name: Bug report
+description: Something went wrong while opening, verifying or printing a PDF.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!WARNING]
+        > **Never attach or screenshot your e-Aadhaar, its password or your Aadhaar number.** Issues are public. A screenshot of the document shows your name, photo, address and Aadhaar number to everyone, forever.
+        >
+        > Send the app version, your OS and browser, and the exact message the app showed (for example the "Reason:" line of a failed verification) instead. That is usually enough to find the problem.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I have not attached, pasted or screenshotted my e-Aadhaar, its password or my Aadhaar number.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in the pill next to the name in the top strip, e.g. v2.3.7.
+      placeholder: v2.3.7
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and browser
+      placeholder: macOS 15, Chrome 131
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and the exact message the app showed (copy the text, don't screenshot the document).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal output (optional)
+      description: Lines printed by everify-app / everify-app.bat. Remove anything personal before pasting, including your home folder name and the PDF's file name (tracebacks can contain both).
+      render: text

@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.7] - 2026-12-04
+
+### Added
+
+- GitHub and Discord links in the top strip ("Facing an issue? Report it on GitHub or talk about it on Discord"): GitHub opens the issues page and Discord the project server's invite, both in a new tab. On narrower windows the sentence drops and the two links stay; on phones only their icons show
+- A bug report form for GitHub issues that opens with a warning never to attach or screenshot your e-Aadhaar, its password or your Aadhaar number, and asks for the app version, OS, browser and the exact message instead
+
 ## [2.3.6] - 2026-11-23
 
 ### Changed
@@ -147,6 +154,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Legacy `everify.py` monolithic entry point (use `./everify-app` instead)
 - Prototype stamp lab from the public repository (local dev only, gitignored)
 
+[2.3.7]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.7
 [2.3.6]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.6
 [2.3.5]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.5
 [2.3.4]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.4
