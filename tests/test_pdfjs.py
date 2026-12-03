@@ -137,6 +137,32 @@ class PdfJsVendorTests(unittest.TestCase):
         css = (STATIC / "styles.css").read_text(encoding="utf-8")
         self.assertNotRegex(css, r"\.file input \{[^}]*display:\s*none")
 
+    def test_community_links(self) -> None:
+        # Header links shared with the other danted4 apps: GitHub goes to the
+        # issues page, Discord to the server's permanent invite (never a
+        # discord.com/channels link, which only opens for existing members).
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        links = re.findall(r'<a class="community-link"([^>]*)>(.*?)</a>', html, flags=re.S)
+        expected = {
+            "GitHub": "https://github.com/danted4/eaadhaar-pdf-signature-verifier/issues",
+            "Discord": "https://discord.gg/m2DGuDDx3b",
+        }
+        self.assertEqual(len(links), len(expected))
+        for attrs, inner in links:
+            name = re.search(r"<span>([^<]+)</span>", inner).group(1)
+            with self.subTest(name):
+                url = expected[name]
+                self.assertIn(f'href="{url}"', attrs)
+                self.assertIn(f'title="{url}"', attrs)
+                self.assertIn('target="_blank"', attrs)
+                self.assertIn('rel="noopener noreferrer"', attrs)
+                self.assertRegex(inner, r'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="[^"]+"/></svg>')
+        self.assertNotIn("discord.com/channels", html)
+        css = (STATIC / "styles.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"\.community-link:hover,\s*\.community-link:focus-visible \{")
+        # The header (and so the links) never prints.
+        self.assertRegex(css, r"@media print \{[\s\S]*\.chrome, [^{]*\{ display: none !important; \}")
+
     def test_client_upload_cap_matches_server(self) -> None:
         import sys
 

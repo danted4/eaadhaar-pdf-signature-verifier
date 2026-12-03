@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- GitHub and Discord links in the top strip ("Facing an issue? Report it on GitHub or talk about it on Discord"): GitHub opens the issues page and Discord the project server's invite, both in a new tab. On narrower windows the sentence drops and the two links stay; on phones only their icons show
+
 ## [2.3.6] - 2026-11-23
 
 ### Changed
