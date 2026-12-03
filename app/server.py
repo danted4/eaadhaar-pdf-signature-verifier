@@ -29,7 +29,7 @@ MAX_JSON_BYTES = 64 * 1024
 # Single source of the release number shown in the UI (filled into index.html
 # when served). Bump it with README's "Current release" line and CHANGELOG;
 # tests/test_http.py fails if it drifts from the README.
-APP_VERSION = "2.3.6"
+APP_VERSION = "2.3.7"
 
 # No 'unsafe-eval': a crafted PDF must not be able to run script on this page
 # (pdf.js CVE-2024-4367) and fake the green tick. No 'unsafe-inline' either:

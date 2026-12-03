@@ -42,5 +42,5 @@ body:
     id: logs
     attributes:
       label: Terminal output (optional)
-      description: Lines printed by everify-app / everify-app.bat. Remove anything personal before pasting.
+      description: Lines printed by everify-app / everify-app.bat. Remove anything personal before pasting, including your home folder name and the PDF's file name (tracebacks can contain both).
       render: text
