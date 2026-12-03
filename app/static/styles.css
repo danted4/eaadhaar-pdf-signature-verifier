@@ -130,6 +130,7 @@ body {
   flex-shrink: 0;
 }
 .community-link {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -148,13 +149,32 @@ body {
   border-color: #8fa2ff;
   outline: none;
 }
+/* Forced colours repaint the transparent resting border, so a border colour
+   change alone would not show focus there. */
+@media (forced-colors: active) {
+  .community-link:focus-visible { outline: 2px solid; outline-offset: 2px; }
+}
+/* Read by screen readers, never shown (e.g. "opens in a new tab"). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 @media (max-width: 1100px) {
   .community-text { display: none; }
 }
-/* Phones: icons only. The name stays in the accessibility tree (not
-   display:none) so the link keeps its accessible name. */
+/* Below this the pill would be clipped mid-word next to the links. */
+@media (max-width: 780px) {
+  .hint { display: none; }
+}
+/* Phones: icons only, with a bigger tap target. The name stays in the
+   accessibility tree (not display:none) so the link keeps its name. */
 @media (max-width: 480px) {
-  .community-link span {
+  .community-link { padding: 7px 9px; }
+  .community-link .community-name {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -670,7 +690,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 
 @media (max-width: 640px) {
   .panel { margin: 28px 12px; padding: 22px 18px 18px; }
-  .hint { display: none; }
   .docbar { flex-wrap: wrap; }
 }
 

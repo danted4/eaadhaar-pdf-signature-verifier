@@ -393,7 +393,7 @@ eaadhaar-pdf-signature-verifier/
 
 ## Contributing
 
-Issues and PRs welcome. Please **never** attach real e-Aadhaar PDFs, screenshots with Aadhaar numbers, or photos to issues or commits.
+Issues and PRs welcome. Report problems on [GitHub issues](https://github.com/danted4/eaadhaar-pdf-signature-verifier/issues) or talk about them on [Discord](https://discord.gg/m2DGuDDx3b) (the app's top strip links both). Please **never** attach or share your e-Aadhaar PDF, its password, your Aadhaar number, or screenshots or photos of the document, in issues, on Discord or in commits. Send the app version, your OS and browser, and the exact message the app showed instead.
 
 After `./setup.sh` (or `setup.bat`), run:
 
