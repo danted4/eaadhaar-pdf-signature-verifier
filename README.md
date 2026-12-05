@@ -283,12 +283,12 @@ This is the same **kind** of check Adobe Acrobat performs for “Signature valid
 flowchart LR
   A[Choose PDF + password] --> B[Preview + Signatures panel]
   B --> C[Native ? stamp from PDF]
-  C --> D[Verify all or click signature]
+  C --> D[Click ? or Verify ticked signatures]
   D --> E[Local pyHanko validation]
   E --> F{Valid?}
   F -->|Yes| G[Panel turns blue + green tick]
   F -->|No| I[Panel turns red + reason]
-  G --> J[Details popup / Print]
+  G --> J[Details popup / green Print]
   I --> J
 ```
 
@@ -309,7 +309,7 @@ sequenceDiagram
   S->>S: Decrypt in memory for display only
   S-->>U: PDF pages + signature widget position
 
-  U->>S: Verify all / click ? → validate
+  U->>S: Click ? / Verify → validate
   S->>P: Validate original file bytes
   P->>P: Extract each PKCS#7 signature
   P->>P: Verify digest + signature

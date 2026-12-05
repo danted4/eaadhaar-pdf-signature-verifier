@@ -66,7 +66,7 @@ The suite is hermetic: no network, no real `.venv`, no real Aadhaar.
 - `server.APP_VERSION` is filled into `index.html` (`__APP_VERSION__`, every occurrence) for the "v3.0.0 · by danted4" byline, whose version links to its GitHub release page, and must equal README's "Current release" (`test_http.py`); bump it with README and CHANGELOG at release time.
 - The upload card is a fixed-slot form: the password field and Preview are always in the layout and only enabled/disabled (`setPasswordState` in `viewer.js`); whether a password is needed is detected in the browser with pdf.js before upload. Don't show/hide these elements, it makes the layout jump.
 - Every GET/POST must pass `Handler._host_allowed` (Host name `127.0.0.1` or `localhost`, any port); `test_http.py` covers foreign hosts.
-- Ticks are per signature: `drawValidityMark` gets `widget.valid === true`, never the overall verdict (`test_pdfjs.py`); a failing signature keeps the PDF's own `?`.
+- Ticks are per signature: `drawValidityMark` gets `shownValid(index)` (verified by the user and `valid === true`), never the overall verdict (`test_pdfjs.py`); a failing or unverified signature keeps the PDF's own `?`.
 - Stamp geometry: unrotated pages (every e-Aadhaar) must stay on the original `drawValidityMark` path, which is pixel-identical to the tuned stamp; only rotated pages use `drawRotatedValidityMark`. The `bodyLines` fallback must name the real signer, never UIDAI (`test_pdfjs.py`).
 
 ## Privacy
