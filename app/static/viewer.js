@@ -116,7 +116,7 @@ const validationModalAction = document.getElementById("validationModalAction");
 /**
  * lastValidation keeps the whole /api/validate reply so Details (and the
  * signature items) can reopen the popup after it was closed.
- * @type {{ sessionId: string|null, widgets: object[], validated: boolean, valid: boolean|null, validating: boolean, verifyFailed: boolean, pdfDoc: object|null, sheets: object[], lastValidation: object|null }}
+ * @type {{ sessionId: string|null, widgets: object[], validated: boolean, valid: boolean|null, validating: boolean, verifyFailed: boolean, pdfDoc: object|null, sheets: object[], lastValidation: object|null, pagesReady: Promise<void>, ticksReady: boolean }}
  */
 const app = {
   sessionId: null,
@@ -128,6 +128,10 @@ const app = {
   pdfDoc: null,
   sheets: [],
   lastValidation: null,
+  /** Resolves when every page has had its first render (see openPreview). */
+  pagesReady: Promise.resolve(),
+  /** True once the verdict's ticks are on the pages; Print waits for it. */
+  ticksReady: false,
 };
 
 function formatBytes(n) {
@@ -299,18 +303,20 @@ verifyBtn.addEventListener("click", () => {
   runValidation(verifyBtn);
 });
 
-/** From 900px the list is always open; below that it starts folded (see styles.css). */
-const WIDE_LAYOUT = window.matchMedia("(min-width: 900px)");
+/** The same query as the stacked layout in styles.css, so the two never disagree
+ *  (a fractional width such as 899.5px at browser zoom). Wide = not narrow. */
+const NARROW_LAYOUT = window.matchMedia("(max-width: 899px)");
+const isWide = () => !NARROW_LAYOUT.matches;
 function syncSigListOpen() {
-  sigListWrap.open = WIDE_LAYOUT.matches;
+  sigListWrap.open = isWide();
   // On the side panel the summary is only a heading: keep it out of the tab order.
-  sigListSummary.tabIndex = WIDE_LAYOUT.matches ? -1 : 0;
+  sigListSummary.tabIndex = isWide() ? -1 : 0;
 }
-WIDE_LAYOUT.addEventListener("change", syncSigListOpen);
+NARROW_LAYOUT.addEventListener("change", syncSigListOpen);
 syncSigListOpen();
 sigListSummary.addEventListener("click", (event) => {
   // On the side panel the list is not collapsible; the summary is a heading.
-  if (WIDE_LAYOUT.matches) event.preventDefault();
+  if (isWide()) event.preventDefault();
 });
 
 /** Thrown when fetch itself fails (server stopped, port closed). */
@@ -522,6 +528,8 @@ function resetApp() {
   app.pdfDoc = null;
   app.sheets = [];
   app.lastValidation = null;
+  app.pagesReady = Promise.resolve();
+  app.ticksReady = false;
   modalTrigger = null;
   printing = false;
   printToken += 1;
@@ -612,12 +620,18 @@ function plural(n, one, many) {
   return n === 1 ? one : many;
 }
 
+/** Print waits for the verdict and for its ticks to be on the pages. */
+function updatePrintButton() {
+  const ready = app.validated && app.ticksReady;
+  printBtn.disabled = !ready;
+  printBtn.title = ready ? "" : app.validated ? "Drawing the verification marks…" : "Verify the signature first";
+}
+
 /** Everything in the Signatures panel: result card, list and Print. */
 function renderPanel() {
   const count = app.widgets.length;
   resultCard.classList.remove("neutral", "validating", "valid", "invalid", "failed");
-  printBtn.disabled = !app.validated;
-  printBtn.title = app.validated ? "" : "Verify the signature first";
+  updatePrintButton();
   verifyBtn.disabled = app.validating;
   fillHint(resultHint, null);
 
@@ -764,8 +778,12 @@ async function openPreview(payload) {
   pagesEl.innerHTML = "";
   renderPanel();
 
+  // Verify can be pressed while pages are still rendering: the verdict's
+  // redraw and the print copy wait for this (see finishValidation).
+  const rendering = renderPreviewPages(payload.sessionId);
+  app.pagesReady = rendering.catch(() => {});
   try {
-    await renderPreviewPages(payload.sessionId);
+    await rendering;
   } catch (err) {
     // "Open another" (or a newer PDF) while this one was loading: drop it.
     if (app.sessionId !== payload.sessionId) return;
@@ -909,11 +927,12 @@ async function runValidation(trigger) {
     // verdict (or its error) to a different document.
     if (app.sessionId !== sid) return;
     app.validating = false;
-    // The verdict applies as soon as it arrives (panel, ticks, Print); the
-    // popup opens on top, and closing it only closes it.
-    await applyValidation(payload);
-    if (app.sessionId !== sid) return;
+    // The verdict applies as soon as it arrives and the popup opens on top
+    // straight away; the ticks and the print copy follow once the pages are
+    // ready (finishValidation), so a slow redraw can't reopen the popup.
+    applyValidation(payload);
     showValidationModal(payload, { trigger });
+    finishValidation(sid);
   } catch (err) {
     if (app.sessionId !== sid) return;
     app.validating = false;
@@ -923,13 +942,29 @@ async function runValidation(trigger) {
   }
 }
 
-async function applyValidation(payload) {
+function applyValidation(payload) {
   app.validated = true;
   app.valid = Boolean(payload.valid);
   app.widgets = payload.widgets;
   app.lastValidation = payload;
+  app.ticksReady = false;
   renderPanel();
-  await redrawAllSheets();
+}
+
+/** Draw the ticks once every page has rendered, then allow Print and build
+ *  the 600 DPI copy. Never re-renders a canvas pdf.js is still drawing. */
+async function finishValidation(sid) {
+  await app.pagesReady;
+  if (app.sessionId !== sid) return;
+  try {
+    await redrawAllSheets();
+  } catch (err) {
+    console.warn("Redraw failed:", err);
+    if (app.sessionId === sid) showError(new Error("Could not draw the verification marks on the page."));
+  }
+  if (app.sessionId !== sid) return;
+  app.ticksReady = true;
+  updatePrintButton();
   schedulePrintStore();
 }
 
@@ -1018,11 +1053,12 @@ function buildValidationModalBody(payload) {
     ${sigBlocks}
     <section class="modal-section">
       <h3>How validation works</h3>
-      <p class="modal-explainer">
+      <div class="modal-explainer">
+      <p>
         Validation runs locally on your machine using <strong>pyHanko</strong>, the same
         class of checks Adobe Acrobat performs, without sending your PDF to any server.
       </p>
-      <ol class="modal-explainer">
+      <ol>
         <li>Read each embedded signature from the original file bytes (decrypted in memory only).</li>
         <li>Verify the document digest and the signature itself.</li>
         <li>Build the signer's certificate chain up to a trusted root: the CCA India root certificates bundled with this app (India PKI).</li>
@@ -1030,6 +1066,7 @@ function buildValidationModalBody(payload) {
         <li>Use revocation data embedded in the PDF, if there is any. Nothing is fetched online.</li>
         <li>Confirm the signature covers the document and no disallowed changes were made.</li>
       </ol>
+      </div>
     </section>
     <section class="modal-section">
       <h3>Checked at</h3>
@@ -1128,16 +1165,26 @@ function wrapLine(text, width, maxLines) {
   return lines;
 }
 
+/** True when the PDF's own stamp text names this (verified) signer. */
+function linesNameSigner(lines, signer) {
+  const norm = (text) => String(text || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const name = norm(signer);
+  return name.length > 0 && norm(lines.join(" ")).includes(name);
+}
+
 function bodyLines(widget) {
   const ap = widget.appearance || {};
-  // e-Aadhaar always carries its own body lines (ap.n2Lines). Anything else
-  // gets the actual signer's name: never claim UIDAI for a different signer.
+  const signer = widget.signerCn || cnFromSigner(widget.signer);
+  // The PDF's own body lines are kept only when they name the verified
+  // signer (every e-Aadhaar does, so its tuned stamp is unchanged). Anything
+  // else gets the verified signer's name: a stamp that claims UIDAI, or
+  // anyone, for a different signer never gets a tick beside that claim.
   const fromPdf =
-    ap.n2Lines && ap.n2Lines.length
+    ap.n2Lines && ap.n2Lines.length && linesNameSigner(ap.n2Lines, signer)
       ? [...ap.n2Lines]
       : [
           "Digitally signed by",
-          ...wrapLine(widget.signerCn || cnFromSigner(widget.signer), 34, 2),
+          ...wrapLine(signer, 34, 2),
           ...(formatSigningDate(widget.signingTime) ? ["Date:"] : []),
         ];
   const dateLine = formatSigningDate(widget.signingTime);

@@ -772,6 +772,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   color: var(--ink-soft);
   font-size: 12px;
 }
+.modal-explainer p { margin: 0; }
 .modal-explainer ol { margin: 8px 0 0; padding-left: 18px; }
 .modal-explainer li { margin: 4px 0; }
 .modal-footer {
@@ -836,6 +837,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 /* The reason and hint return under the one-line card when there is room. */
 @media (min-width: 600px) and (max-width: 899px) {
   .result-sub { display: block; }
+  .result-hint:not([hidden]) { display: block; }
 }
 
 @media (max-width: 640px) {

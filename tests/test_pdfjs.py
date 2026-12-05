@@ -129,6 +129,27 @@ class PdfJsVendorTests(unittest.TestCase):
         self.assertIsNotNone(body, "bodyLines() not found")
         self.assertNotIn("Identification Authority", body.group(1))
         self.assertIn("cnFromSigner(widget.signer)", body.group(1))
+        # The PDF's own stamp text is used only when it names the verified
+        # signer; otherwise the tick would sit beside whatever the PDF claims.
+        self.assertIn("linesNameSigner(ap.n2Lines, signer)", body.group(1))
+
+    def test_layout_breakpoint_matches_between_css_and_js(self) -> None:
+        css = (STATIC / "styles.css").read_text(encoding="utf-8")
+        js = _strip_js_comments((STATIC / "viewer.js").read_text(encoding="utf-8"))
+        self.assertIn("@media (max-width: 899px) {", css)
+        self.assertIn('window.matchMedia("(max-width: 899px)")', js)
+
+    def test_verdict_waits_for_pages_before_redraw_and_print(self) -> None:
+        # Verify can be pressed mid-render: the redraw and the print copy must
+        # wait for the first render, and the popup must not wait for either.
+        js = _strip_js_comments((STATIC / "viewer.js").read_text(encoding="utf-8"))
+        finish = re.search(r"async function finishValidation\(sid\) \{([\s\S]*?)\n\}", js)
+        self.assertIsNotNone(finish)
+        body = finish.group(1)
+        self.assertLess(body.index("await app.pagesReady"), body.index("redrawAllSheets()"))
+        self.assertLess(body.index("redrawAllSheets()"), body.index("schedulePrintStore()"))
+        run = re.search(r"applyValidation\(payload\);\s*showValidationModal\(payload, \{ trigger \}\);\s*finishValidation\(sid\);", js)
+        self.assertIsNotNone(run, "popup must open before the redraw, which runs after")
 
     def test_header_and_panel_are_sticky(self) -> None:
         css = (STATIC / "styles.css").read_text(encoding="utf-8")
