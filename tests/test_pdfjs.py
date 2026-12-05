@@ -92,13 +92,34 @@ class PdfJsVendorTests(unittest.TestCase):
             with self.subTest(path.name):
                 self.assertNotIn("\u2014", text)
 
-    def test_docbar_alert_is_announced(self) -> None:
+    def test_signatures_panel_structure(self) -> None:
+        # The document bar is gone (3.0.0): the panel holds the result card,
+        # Verify all / Details, the list, the actions and the Messages box.
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("docbar", html)
+        self.assertRegex(html, r'<aside id="sigpanel" class="sigpanel" aria-label="Signatures">')
+        self.assertRegex(html, r'<div id="resultCard" class="result-card neutral">')
+        self.assertRegex(html, r'<button type="button" id="verifyBtn"')
+        self.assertRegex(html, r'<ul id="sigList" class="siglist">')
+        self.assertRegex(html, r'<button type="button" id="print"[^>]*\bdisabled')
+        self.assertRegex(html, r'<button type="button" id="again"')
         # Post-preview errors render here (showError in viewer.js); role=alert
         # makes screen readers announce them.
-        html = (STATIC / "index.html").read_text(encoding="utf-8")
-        self.assertRegex(html, r'<div id="docbar-alert"[^>]*\brole="alert"[^>]*\bhidden\b')
-        # .docbar-sub styles the verdict/reason line above the alert.
-        self.assertIn('id="docbar-sub" class="docbar-sub"', html)
+        self.assertRegex(html, r'<div id="messages" class="messages" role="alert" hidden>')
+        js = _strip_js_comments((STATIC / "viewer.js").read_text(encoding="utf-8"))
+        self.assertNotIn("docbar", js)
+        self.assertIn("messagesEl.textContent = msg", js)
+        # Signature items are real buttons, so keyboard users can reach them.
+        self.assertIn('button.className = `sig-item ${status}`', js)
+
+    def test_ticks_are_per_signature(self) -> None:
+        js = _strip_js_comments((STATIC / "viewer.js").read_text(encoding="utf-8"))
+        calls = _call_args(js, "drawValidityMark")
+        uses = [c for c in calls if not c.strip().startswith("ctx, widget, viewport, valid")]
+        self.assertTrue(uses)
+        for args in uses:
+            with self.subTest(args=args):
+                self.assertIn("widget.valid === true", args)
 
     def test_stamp_fallback_never_claims_uidai(self) -> None:
         # bodyLines() falls back when a PDF has no Acrobat body lines (never an
@@ -109,13 +130,36 @@ class PdfJsVendorTests(unittest.TestCase):
         self.assertNotIn("Identification Authority", body.group(1))
         self.assertIn("cnFromSigner(widget.signer)", body.group(1))
 
-    def test_header_and_docbar_are_sticky(self) -> None:
+    def test_header_and_panel_are_sticky(self) -> None:
         css = (STATIC / "styles.css").read_text(encoding="utf-8")
-        for selector in (".chrome", ".docbar"):
+        for selector in (".chrome", ".sigpanel"):
             block = re.search(re.escape(selector) + r" \{([^}]*)\}", css)
             self.assertIsNotNone(block, selector)
             self.assertIn("position: sticky", block.group(1), selector)
-        self.assertRegex(css, r"\.docbar \{[^}]*top: var\(--chrome-h\)")
+        self.assertRegex(css, r"\.sigpanel \{[^}]*top: var\(--chrome-h\)")
+        self.assertRegex(css, r"\.sigpanel \{[^}]*width|grid-template-columns: minmax\(0, 1fr\) 300px")
+        self.assertNotIn(".docbar", css)
+
+    def test_brand_byline_links(self) -> None:
+        # "v3.0.0 · by danted4" (shared danted4 format): the version links to
+        # its release page, danted4 to the GitHub profile; both new tab.
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        release = "https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v__APP_VERSION__"
+        version = re.search(r'<a class="brand-link"([^>]*)>v__APP_VERSION__<span class="visually-hidden">', html)
+        self.assertIsNotNone(version)
+        self.assertIn(f'href="{release}"', version.group(1))
+        self.assertIn(f'title="What\'s new in v__APP_VERSION__&#10;{release}"', version.group(1))
+        owner = re.search(r'<a class="brand-link"([^>]*)>danted4<span class="visually-hidden">', html)
+        self.assertIsNotNone(owner)
+        self.assertIn('href="https://github.com/danted4"', owner.group(1))
+        self.assertIn('title="danted4 on GitHub&#10;https://github.com/danted4"', owner.group(1))
+        for attrs in (version.group(1), owner.group(1)):
+            self.assertIn('target="_blank"', attrs)
+            self.assertIn('rel="noopener noreferrer"', attrs)
+        self.assertIn('<span aria-hidden="true"> · </span>by ', html)
+        self.assertIn("<title>PDF Signature Verifier</title>", html)
+        self.assertNotIn('class="hint"', html)
+        self.assertNotIn("brand-version", html)
 
     def test_form_slots_are_fixed(self) -> None:
         # Fixed slots: the password field is always present but starts disabled
@@ -144,7 +188,7 @@ class PdfJsVendorTests(unittest.TestCase):
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         links = re.findall(r'<a class="community-link"([^>]*)>(.*?)</a>', html, flags=re.S)
         expected = {
-            "GitHub": "https://github.com/danted4/eaadhaar-pdf-signature-verifier/issues",
+            "GitHub": "https://github.com/danted4/offline-pdf-signature-verifier/issues",
             "Discord": "https://discord.gg/m2DGuDDx3b",
         }
         names = []
@@ -177,10 +221,11 @@ class PdfJsVendorTests(unittest.TestCase):
                 break
         print_block = css[start:i]
         hidden = [sel for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", print_block) if "display: none" in body]
-        self.assertTrue(
-            any(".chrome" in [s.strip() for s in sel.split(",")] for sel in hidden),
-            ".chrome is not hidden in @media print",
-        )
+        for selector in (".chrome", ".sigpanel"):
+            self.assertTrue(
+                any(selector in [s.strip() for s in sel.split(",")] for sel in hidden),
+                f"{selector} is not hidden in @media print",
+            )
 
     def test_issue_template_warns_about_personal_data(self) -> None:
         # The strip invites reports; the template must tell people not to

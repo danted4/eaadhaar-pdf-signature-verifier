@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         > [!WARNING]
-        > **Never attach or screenshot your e-Aadhaar, its password or your Aadhaar number.** Issues are public. A screenshot of the document shows your name, photo, address and Aadhaar number to everyone, forever.
+        > **Never attach or screenshot your e-Aadhaar, its password or your Aadhaar number, or any other signed document of yours.** Issues are public. A screenshot of the document shows your name, photo, address and Aadhaar number (or whatever else it holds) to everyone, forever.
         >
         > Send the app version, your OS and browser, and the exact message the app showed (for example the "Reason:" line of a failed verification) instead. That is usually enough to find the problem.
   - type: checkboxes
@@ -14,14 +14,14 @@ body:
     attributes:
       label: Privacy
       options:
-        - label: I have not attached, pasted or screenshotted my e-Aadhaar, its password or my Aadhaar number.
+        - label: I have not attached, pasted or screenshotted my e-Aadhaar, its password, my Aadhaar number or any other personal document.
           required: true
   - type: input
     id: version
     attributes:
       label: App version
-      description: Shown in the pill next to the name in the top strip, e.g. v2.3.7.
-      placeholder: v2.3.7
+      description: Shown next to the name in the top strip, e.g. v3.0.0.
+      placeholder: v3.0.0
     validations:
       required: true
   - type: input

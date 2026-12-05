@@ -295,7 +295,10 @@ class HttpServerTests(unittest.TestCase):
             finally:
                 conn.close()
             with self.subTest(path=path):
-                self.assertIn(f"v{server.APP_VERSION}</span>", html)
+                release = f"https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v{server.APP_VERSION}"
+                # The byline's version links to its own release page.
+                self.assertIn(f'href="{release}"', html)
+                self.assertIn(f">v{server.APP_VERSION}<span", html)
                 self.assertNotIn("__APP_VERSION__", html)
 
     def test_static_path_traversal(self) -> None:

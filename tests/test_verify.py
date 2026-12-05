@@ -468,6 +468,15 @@ class ReviewRoundOneTests(unittest.TestCase):
         # pyHanko's own text would say VALID; the details say it was overridden.
         self.assertIn("Overridden: INVALID", result["details"])
 
+    def test_stale_crl_entry_dated_at_this_update_still_revokes(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        issued = self.now - timedelta(days=20)
+        stale = pki.crl(revoked=[leaf], this_update=issued, next_update=self.now - timedelta(days=10), revoked_at=issued)
+        report = self._validate(add_dss_crls(pki.sign(blank_pdf_bytes(), leaf, key), [stale]))["reports"][0]
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["revocation"], "revoked")
+
     def test_rescued_validated_at_is_the_real_check_time(self) -> None:
         pki = TestPKI(self.dir)
         leaf, key = pki.issue("Old Signer", validity=(self.now - timedelta(days=30), self.now - timedelta(days=2)))

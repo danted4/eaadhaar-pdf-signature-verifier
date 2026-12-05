@@ -88,10 +88,15 @@ const errorEl = document.getElementById("error");
 const upload = document.getElementById("upload");
 const workspace = document.getElementById("workspace");
 const pagesEl = document.getElementById("pages");
-const docbar = document.getElementById("docbar");
-const docbarTitle = document.getElementById("docbar-title");
-const docbarSub = document.getElementById("docbar-sub");
-const docbarAlert = document.getElementById("docbar-alert");
+const resultCard = document.getElementById("resultCard");
+const resultTitle = document.getElementById("resultTitle");
+const resultSub = document.getElementById("resultSub");
+const resultHint = document.getElementById("resultHint");
+const verifyBtn = document.getElementById("verifyBtn");
+const sigListWrap = document.getElementById("sigListWrap");
+const sigListSummary = document.getElementById("sigListSummary");
+const sigList = document.getElementById("sigList");
+const messagesEl = document.getElementById("messages");
 const printBtn = document.getElementById("print");
 const pdfInput = document.getElementById("pdf");
 const filePick = document.getElementById("filePick");
@@ -108,16 +113,21 @@ const validationModalLead = document.getElementById("validationModalLead");
 const validationModalBody = document.getElementById("validationModalBody");
 const validationModalAction = document.getElementById("validationModalAction");
 
-/** @type {{ sessionId: string|null, widgets: object[], validated: boolean, valid: boolean|null, validating: boolean, pdfDoc: object|null, sheets: object[], pendingValidation: object|null }} */
+/**
+ * lastValidation keeps the whole /api/validate reply so Details (and the
+ * signature items) can reopen the popup after it was closed.
+ * @type {{ sessionId: string|null, widgets: object[], validated: boolean, valid: boolean|null, validating: boolean, verifyFailed: boolean, pdfDoc: object|null, sheets: object[], lastValidation: object|null }}
+ */
 const app = {
   sessionId: null,
   widgets: [],
   validated: false,
   valid: null,
   validating: false,
+  verifyFailed: false,
   pdfDoc: null,
   sheets: [],
-  pendingValidation: null,
+  lastValidation: null,
 };
 
 function formatBytes(n) {
@@ -151,7 +161,7 @@ let passwordState = "idle";
 const PASSWORD_HINTS = {
   idle: "Choose a PDF first.",
   checking: "Checking PDF…",
-  needed: "Usually the first 4 letters of the name in CAPITALS plus the birth year, e.g. NAME1990.",
+  needed: "For e-Aadhaar: the first 4 letters of the name in CAPITALS plus the birth year, e.g. NAME1990.",
   "not-needed": "No password needed to open this PDF.",
   unknown: "Couldn't check this file. Enter its password if it has one.",
   "too-big": "This file is over the 20 MB limit.",
@@ -278,6 +288,29 @@ printBtn.addEventListener("click", () => {
   if (!app.validated || printing) return;
   clearAlert();
   printDocument();
+});
+
+// Verify all / Retry before a result, Details (reopen the popup) after.
+verifyBtn.addEventListener("click", () => {
+  if (app.validated) {
+    if (app.lastValidation) showValidationModal(app.lastValidation, { trigger: verifyBtn });
+    return;
+  }
+  runValidation(verifyBtn);
+});
+
+/** From 900px the list is always open; below that it starts folded (see styles.css). */
+const WIDE_LAYOUT = window.matchMedia("(min-width: 900px)");
+function syncSigListOpen() {
+  sigListWrap.open = WIDE_LAYOUT.matches;
+  // On the side panel the summary is only a heading: keep it out of the tab order.
+  sigListSummary.tabIndex = WIDE_LAYOUT.matches ? -1 : 0;
+}
+WIDE_LAYOUT.addEventListener("change", syncSigListOpen);
+syncSigListOpen();
+sigListSummary.addEventListener("click", (event) => {
+  // On the side panel the list is not collapsible; the summary is a heading.
+  if (WIDE_LAYOUT.matches) event.preventDefault();
 });
 
 /** Thrown when fetch itself fails (server stopped, port closed). */
@@ -453,8 +486,8 @@ function printDocument() {
 
 /**
  * Show an app error where the user can see it: the red line on the upload
- * screen, or the amber alert inside the document bar once a PDF is open.
- * The alert never changes the bar's verdict colour or title.
+ * screen, or the amber Messages box in the Signatures panel once a PDF is
+ * open. A message never changes the result card's verdict.
  */
 function showError(err) {
   const onDocument = !workspace.hidden;
@@ -465,8 +498,8 @@ function showError(err) {
       : "Cannot reach the server. Run ./everify-app in the project folder, then refresh this page.";
   }
   if (onDocument) {
-    docbarAlert.textContent = msg;
-    docbarAlert.hidden = false;
+    messagesEl.textContent = msg;
+    messagesEl.hidden = false;
   } else {
     errorEl.textContent = msg;
     errorEl.hidden = false;
@@ -474,8 +507,8 @@ function showError(err) {
 }
 
 function clearAlert() {
-  docbarAlert.textContent = "";
-  docbarAlert.hidden = true;
+  messagesEl.textContent = "";
+  messagesEl.hidden = true;
   errorEl.hidden = true;
 }
 
@@ -485,9 +518,11 @@ function resetApp() {
   app.validated = false;
   app.valid = null;
   app.validating = false;
+  app.verifyFailed = false;
   app.pdfDoc = null;
   app.sheets = [];
-  app.pendingValidation = null;
+  app.lastValidation = null;
+  modalTrigger = null;
   printing = false;
   printToken += 1;
   removePrintFrames();
@@ -534,11 +569,11 @@ async function buildPrintStore(token) {
     // "Open another" may have cleared the store while this page rendered.
     if (token !== printBuildToken) return;
 
-    if (app.valid) {
-      for (const widget of app.widgets) {
-        if (widget.pageIndex !== sheet.pageIndex) continue;
-        drawValidityMark(ctx, widget, viewport, true);
-      }
+    // Ticks only on the signatures that passed; failing ones keep the
+    // PDF's own stamp, as on screen.
+    for (const widget of app.widgets) {
+      if (widget.pageIndex !== sheet.pageIndex) continue;
+      drawValidityMark(ctx, widget, viewport, widget.valid === true);
     }
 
     const wrap = document.createElement("div");
@@ -549,40 +584,168 @@ async function buildPrintStore(token) {
   if (token === printBuildToken) printStoreComplete = true;
 }
 
-function updateDocbar() {
-  docbar.classList.remove("valid", "invalid", "preview", "validating");
+const UIDAI_SITE = "myaadhaar.uidai.gov.in";
+
+/** Hint text with the UIDAI site as a real link (built as DOM nodes, never HTML). */
+function fillHint(el, hint) {
+  el.replaceChildren();
+  el.hidden = !hint;
+  if (!hint) return;
+  const at = hint.indexOf(UIDAI_SITE);
+  if (at < 0) {
+    el.textContent = hint;
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = `https://${UIDAI_SITE}/`;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = UIDAI_SITE;
+  const hidden = document.createElement("span");
+  hidden.className = "visually-hidden";
+  hidden.textContent = " (opens in a new tab)";
+  link.appendChild(hidden);
+  el.append(hint.slice(0, at), link, hint.slice(at + UIDAI_SITE.length));
+}
+
+function plural(n, one, many) {
+  return n === 1 ? one : many;
+}
+
+/** Everything in the Signatures panel: result card, list and Print. */
+function renderPanel() {
+  const count = app.widgets.length;
+  resultCard.classList.remove("neutral", "validating", "valid", "invalid", "failed");
   printBtn.disabled = !app.validated;
   printBtn.title = app.validated ? "" : "Verify the signature first";
+  verifyBtn.disabled = app.validating;
+  fillHint(resultHint, null);
 
   if (app.validating) {
-    docbar.classList.add("validating");
-    docbarTitle.textContent = "Verifying signature…";
-    docbarSub.textContent = "";
-    return;
+    resultCard.classList.add("validating");
+    resultTitle.textContent = "Verifying…";
+    resultSub.textContent = `Checking ${count} ${plural(count, "signature", "signatures")}`;
+    verifyBtn.textContent = plural(count, "Verify signature", "Verify all");
+  } else if (!app.validated && app.verifyFailed) {
+    resultCard.classList.add("failed");
+    resultTitle.textContent = "Couldn't verify";
+    resultSub.textContent = "See the message below.";
+    verifyBtn.textContent = "Retry";
+  } else if (!app.validated) {
+    resultCard.classList.add("neutral");
+    resultTitle.textContent = "Not verified yet";
+    resultSub.textContent = `${count} ${plural(count, "signature", "signatures")} · click a stamp or verify here`;
+    verifyBtn.textContent = plural(count, "Verify signature", "Verify all");
+  } else {
+    const failed = app.widgets.filter((w) => !w.valid);
+    resultCard.classList.add(app.valid ? "valid" : "invalid");
+    verifyBtn.textContent = "Details";
+    if (app.valid) {
+      resultTitle.textContent = plural(count, "Signature is valid", "All signatures are valid");
+      const first = app.widgets[0];
+      resultSub.textContent =
+        count === 1 && first ? first.signerCn || cnFromSigner(first.signer) : `${count} signatures`;
+    } else {
+      resultTitle.textContent =
+        count === 1
+          ? "Signature has problems"
+          : `${failed.length} of ${count} signatures ${plural(failed.length, "has", "have")} problems`;
+      const reason = failureReasonOf(app.widgets);
+      resultSub.textContent = reason ? `Reason: ${reason}.` : "";
+      fillHint(resultHint, failed.find((w) => w.hint)?.hint || null);
+    }
   }
-  if (!app.validated) {
-    docbar.classList.add("preview");
-    const visible = app.widgets.some(hasVisibleBox);
-    docbarTitle.textContent = visible
-      ? "Preview: click the ? mark to verify"
-      : "Preview: click the page to verify";
-    docbarSub.textContent = visible
-      ? "The stamp shown is from your PDF until you verify"
-      : "This signature has no visible box, so the whole page is the target";
-    return;
+  renderSigList();
+}
+
+const STATUS_WORDS = { pending: "Not verified", valid: "Valid", invalid: "Has problems" };
+
+function renderSigList() {
+  const count = app.widgets.length;
+  sigListSummary.textContent = `Signatures (${count})`;
+  sigList.replaceChildren(
+    ...app.widgets.map((widget, index) => {
+      const status = !app.validated ? "pending" : widget.valid ? "valid" : "invalid";
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `sig-item ${status}`;
+      button.dataset.index = String(index);
+
+      const icon = document.createElement("span");
+      icon.className = "sig-status";
+      icon.setAttribute("aria-hidden", "true");
+      const main = document.createElement("span");
+      main.className = "sig-main";
+      const name = document.createElement("span");
+      name.className = "sig-name";
+      const meta = document.createElement("span");
+      meta.className = "sig-meta";
+      const page = `page ${widget.pageIndex + 1}`;
+      const word = document.createElement("span");
+      word.className = "visually-hidden";
+      word.textContent = `${STATUS_WORDS[status]}: `;
+
+      if (status === "pending") {
+        // Before verifying we don't know who signed: no name (a forged
+        // certificate can claim any name).
+        name.textContent = `Signature ${index + 1}`;
+        meta.textContent = page;
+      } else {
+        // The name is shown only for a signature that passed.
+        name.textContent =
+          status === "valid" ? widget.signerCn || cnFromSigner(widget.signer) : "Signer not verified";
+        const time = formatDisplayTime(widget.signingTime);
+        meta.textContent = time === "Unknown" ? page : `${page} · ${time}`;
+      }
+      main.append(word, name, meta);
+      if (status === "invalid" && widget.failureReason) {
+        const reason = document.createElement("span");
+        reason.className = "sig-reason";
+        reason.textContent = widget.failureReason;
+        main.appendChild(reason);
+      }
+      button.append(icon, main);
+      button.addEventListener("click", () => onSigItem(index, button));
+      item.appendChild(button);
+      return item;
+    }),
+  );
+}
+
+/** Scroll to a signature, flash its box (or its page), then show its details once verified. */
+function onSigItem(index, button) {
+  const widget = app.widgets[index];
+  if (!widget) return;
+  scrollToWidget(widget);
+  if (app.validated && app.lastValidation) {
+    showValidationModal(app.lastValidation, { trigger: button, focusIndex: index });
   }
-  docbar.classList.toggle("valid", app.valid);
-  docbar.classList.toggle("invalid", !app.valid);
-  docbarTitle.textContent = app.valid
-    ? "Signed and all signatures are valid."
-    : "At least one signature has problems.";
-  const reason = app.valid ? null : failureReasonOf(app.widgets);
-  const first = app.widgets[0];
-  docbarSub.textContent = reason
-    ? `Reason: ${reason}.`
-    : first
-      ? first.signerCn || cnFromSigner(first.signer)
-      : "";
+}
+
+function scrollToWidget(widget) {
+  const sheet = app.sheets.find((s) => s.pageIndex === widget.pageIndex);
+  if (!sheet) return;
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  sheet.wrap.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+  sheet.wrap.querySelectorAll(".sig-flash").forEach((el) => el.remove());
+  const flash = document.createElement("div");
+  flash.className = "sig-flash";
+  if (hasVisibleBox(widget)) {
+    // Canvas pixels to CSS pixels: the canvas may be scaled down to fit.
+    const box = widgetCanvasRect(widget, sheet.viewport);
+    const k = sheet.canvas.clientWidth / sheet.canvas.width;
+    flash.style.left = `${box.left * k}px`;
+    flash.style.top = `${box.top * k}px`;
+    flash.style.width = `${(box.right - box.left) * k}px`;
+    flash.style.height = `${(box.bottom - box.top) * k}px`;
+  } else {
+    flash.classList.add("whole-page");
+  }
+  sheet.wrap.appendChild(flash);
+  flash.addEventListener("animationend", () => flash.remove());
+  // Reduced motion turns the animation off, so animationend never fires.
+  setTimeout(() => flash.remove(), 2000);
 }
 
 /** First failing signature's short reason from the server, if any. */
@@ -599,7 +762,7 @@ async function openPreview(payload) {
   upload.hidden = true;
   workspace.hidden = false;
   pagesEl.innerHTML = "";
-  updateDocbar();
+  renderPanel();
 
   try {
     await renderPreviewPages(payload.sessionId);
@@ -657,9 +820,10 @@ async function renderSheet(sheet) {
     return;
   }
 
+  // Per signature: a tick where it passed, the PDF's own stamp where it didn't.
   for (const widget of app.widgets) {
     if (widget.pageIndex !== sheet.pageIndex) continue;
-    drawValidityMark(ctx, widget, viewport, app.valid);
+    drawValidityMark(ctx, widget, viewport, widget.valid === true);
   }
 }
 
@@ -674,7 +838,7 @@ function bindSheetClicks(sheet) {
   canvas.addEventListener("click", async (e) => {
     if (app.validated || app.validating) return;
     if (!hitWidget(e, canvas, viewport, pageIndex)) return;
-    await runValidation();
+    await runValidation(verifyBtn);
   });
   canvas.addEventListener("mousemove", (e) => {
     if (app.validated || app.validating) {
@@ -723,11 +887,12 @@ function widgetCanvasRect(widget, viewport) {
   };
 }
 
-async function runValidation() {
+async function runValidation(trigger) {
   if (app.validating || app.validated || !app.sessionId) return;
   app.validating = true;
+  app.verifyFailed = false;
   clearAlert();
-  updateDocbar();
+  renderPanel();
   const sid = app.sessionId;
 
   try {
@@ -744,15 +909,28 @@ async function runValidation() {
     // verdict (or its error) to a different document.
     if (app.sessionId !== sid) return;
     app.validating = false;
-    app.pendingValidation = payload;
-    updateDocbar();
-    showValidationModal(payload);
+    // The verdict applies as soon as it arrives (panel, ticks, Print); the
+    // popup opens on top, and closing it only closes it.
+    await applyValidation(payload);
+    if (app.sessionId !== sid) return;
+    showValidationModal(payload, { trigger });
   } catch (err) {
     if (app.sessionId !== sid) return;
     app.validating = false;
-    updateDocbar();
+    app.verifyFailed = !app.validated;
+    renderPanel();
     showError(err);
   }
+}
+
+async function applyValidation(payload) {
+  app.validated = true;
+  app.valid = Boolean(payload.valid);
+  app.widgets = payload.widgets;
+  app.lastValidation = payload;
+  renderPanel();
+  await redrawAllSheets();
+  schedulePrintStore();
 }
 
 function cnFromSigner(signer) {
@@ -775,22 +953,57 @@ function yesNo(value) {
   return value ? "Yes" : "No";
 }
 
+const REVOCATION_TEXT = {
+  embedded: "Signer certificate checked using data embedded in the PDF",
+  "embedded-unusable": "Embedded data could not be used",
+  revoked: "Revoked, according to data embedded in the PDF",
+  "not-checked": "Not checked (offline)",
+};
+
+function reportsOf(payload) {
+  return payload.reports?.length ? payload.reports : payload.widgets.map((w) => w.report || w).filter(Boolean);
+}
+
+/** The hint as HTML, with the UIDAI site linked (everything else escaped). */
+function hintHtml(hint) {
+  const safe = escapeHtml(hint);
+  return safe.replace(
+    UIDAI_SITE,
+    `<a href="https://${UIDAI_SITE}/" target="_blank" rel="noopener noreferrer">${UIDAI_SITE}<span class="visually-hidden"> (opens in a new tab)</span></a>`,
+  );
+}
+
+function checkedAsOf(r) {
+  if (r.timeSource === "timestamp") {
+    const tsa = r.timestampAuthority ? ` (timestamp from ${escapeHtml(r.timestampAuthority)})` : " (timestamp)";
+    return `${escapeHtml(formatDisplayTime(r.checkedAsOf))}${tsa}`;
+  }
+  return "Now (current time)";
+}
+
 function buildValidationModalBody(payload) {
-  const reports = payload.reports?.length
-    ? payload.reports
-    : payload.widgets.map((w) => w.report || w).filter(Boolean);
+  const reports = reportsOf(payload);
 
   const sigBlocks = reports
     .map((r, i) => {
       const title = reports.length > 1 ? `Signature ${i + 1}` : "Digital signature";
+      const result = r.valid
+        ? "Valid"
+        : `Has problems${r.failureReason ? `: ${escapeHtml(r.failureReason)}` : ""}`;
+      // A failed signature's name is only what its certificate claims.
+      const signerLabel = r.valid ? "Signer" : "Signer (claimed, not verified)";
       return `
-        <section class="modal-section">
+        <section class="modal-section" id="modal-sig-${i}">
           <h3>${title}</h3>
           <dl class="modal-dl">
-            <div><dt>Signer</dt><dd>${escapeHtml(r.signerCn || cnFromSigner(r.signer))}</dd></div>
+            <div><dt>Result</dt><dd>${result}</dd></div>
+            ${r.hint ? `<div><dt>What to do</dt><dd>${hintHtml(r.hint)}</dd></div>` : ""}
+            <div><dt>${signerLabel}</dt><dd>${escapeHtml(r.signerCn || cnFromSigner(r.signer))}</dd></div>
             <div><dt>Signed at</dt><dd>${escapeHtml(formatDisplayTime(r.signingTime))}</dd></div>
+            <div><dt>Checked as of</dt><dd>${checkedAsOf(r)}</dd></div>
             <div><dt>Trust anchor</dt><dd>${escapeHtml(formatTrustAnchor(r.trustAnchor))}</dd></div>
             <div><dt>Certificate trusted</dt><dd>${yesNo(r.certificateTrusted)}</dd></div>
+            <div><dt>Revocation</dt><dd>${escapeHtml(REVOCATION_TEXT[r.revocation] || REVOCATION_TEXT["not-checked"])}</dd></div>
             <div><dt>Integrity intact</dt><dd>${yesNo(r.integrityIntact)}</dd></div>
             <div><dt>Covers entire file</dt><dd>${yesNo(r.coversEntireFile)}</dd></div>
             <div><dt>Digest</dt><dd>${escapeHtml(r.digestAlgorithm || "Unknown")}</dd></div>
@@ -808,14 +1021,15 @@ function buildValidationModalBody(payload) {
       <p class="modal-explainer">
         Validation runs locally on your machine using <strong>pyHanko</strong>, the same
         class of checks Adobe Acrobat performs, without sending your PDF to any server.
-        <ol>
-          <li>Read the embedded PKCS#7 signature from the original file bytes (decrypt in memory only).</li>
-          <li>Verify the document digest (${escapeHtml(reports[0]?.digestAlgorithm || "SHA-256")}) and RSA signature.</li>
-          <li>Build the signer certificate chain up to a trusted root.</li>
-          <li>Trust roots are <strong>CCA India 2022</strong> certificates bundled with this app (India PKI).</li>
-          <li>Confirm the signature covers the entire file and no disallowed changes were made.</li>
-        </ol>
       </p>
+      <ol class="modal-explainer">
+        <li>Read each embedded signature from the original file bytes (decrypted in memory only).</li>
+        <li>Verify the document digest and the signature itself.</li>
+        <li>Build the signer's certificate chain up to a trusted root: the CCA India root certificates bundled with this app (India PKI).</li>
+        <li>Check the certificates' dates as of now, or as of a trusted timestamp in the signature when the only problem is an expired certificate.</li>
+        <li>Use revocation data embedded in the PDF, if there is any. Nothing is fetched online.</li>
+        <li>Confirm the signature covers the document and no disallowed changes were made.</li>
+      </ol>
     </section>
     <section class="modal-section">
       <h3>Checked at</h3>
@@ -834,22 +1048,32 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-function showValidationModal(payload) {
+/** The control that opened the popup; focus goes back to it on close. */
+let modalTrigger = null;
+
+function showValidationModal(payload, { trigger = null, focusIndex = null } = {}) {
   const valid = Boolean(payload.valid);
+  const reports = reportsOf(payload);
+  const many = reports.length > 1;
   validationModalHeader.classList.toggle("valid", valid);
   validationModalHeader.classList.toggle("invalid", !valid);
   validationModalTitle.textContent = valid
-    ? "Signature verified"
-    : "Signature not verified";
-  const reason = valid ? null : failureReasonOf(payload.reports?.length ? payload.reports : payload.widgets);
+    ? many ? "Signatures verified" : "Signature verified"
+    : many ? "Not all signatures verified" : "Signature not verified";
+  const reason = valid ? null : failureReasonOf(reports);
   validationModalLead.textContent = valid
-    ? "This e-Aadhaar signature is cryptographically valid and chains to India's CCA root."
+    ? `${many ? "Every signature is" : "This signature is"} cryptographically valid and chains to a bundled CCA India root.`
     : reason
       ? `Reason: ${reason}.`
       : "The signature could not be trusted or the document integrity check failed.";
   validationModalBody.innerHTML = buildValidationModalBody(payload);
   validationModalAction.textContent = valid ? "OK" : "Close";
+  modalTrigger = trigger;
   validationModal.hidden = false;
+  validationModalBody.scrollTop = 0;
+  if (focusIndex !== null) {
+    document.getElementById(`modal-sig-${focusIndex}`)?.scrollIntoView({ block: "start" });
+  }
   validationModalAction.focus();
 }
 
@@ -857,36 +1081,26 @@ function hideValidationModal() {
   if (validationModal) validationModal.hidden = true;
 }
 
-async function completeValidation() {
-  const payload = app.pendingValidation;
-  if (!payload) {
-    hideValidationModal();
-    return;
-  }
-  app.validated = true;
-  app.valid = payload.valid;
-  app.widgets = payload.widgets;
-  app.pendingValidation = null;
+/** Closing the popup only closes it: the verdict was applied when it arrived. */
+function closeValidationModal() {
+  if (!validationModal || validationModal.hidden) return;
   hideValidationModal();
-  clearAlert();
-  updateDocbar();
-  try {
-    if (app.valid) {
-      await redrawAllSheets();
-      schedulePrintStore();
-    }
-  } catch (err) {
-    showError(err);
+  const target = modalTrigger;
+  modalTrigger = null;
+  if (target?.isConnected) {
+    target.focus({ preventScroll: true });
+  } else if (!workspace.hidden) {
+    verifyBtn.focus({ preventScroll: true });
   }
 }
 
-validationModalAction?.addEventListener("click", () => completeValidation());
+validationModalAction?.addEventListener("click", () => closeValidationModal());
 validationModal?.querySelectorAll("[data-dismiss=validation]").forEach((el) => {
-  el.addEventListener("click", () => completeValidation());
+  el.addEventListener("click", () => closeValidationModal());
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && validationModal && !validationModal.hidden) {
-    completeValidation();
+    closeValidationModal();
   }
 });
 

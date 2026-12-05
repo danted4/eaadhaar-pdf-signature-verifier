@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Local e-Aadhaar PDF signature verifier: validate, overlay validity mark, preview + print."""
+"""Local PDF signature verifier (e-Aadhaar and other CCA India-signed PDFs):
+validate, overlay validity mark, preview + print."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ MAX_JSON_BYTES = 64 * 1024
 # Single source of the release number shown in the UI (filled into index.html
 # when served). Bump it with README's "Current release" line and CHANGELOG;
 # tests/test_http.py fails if it drifts from the README.
-APP_VERSION = "2.3.7"
+APP_VERSION = "3.0.0"
 
 # No 'unsafe-eval': a crafted PDF must not be able to run script on this page
 # (pdf.js CVE-2024-4367) and fake the green tick. No 'unsafe-inline' either:
@@ -377,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     bound_port = httpd.server_address[1]
     url = f"http://127.0.0.1:{bound_port}/"
-    print(f"e-Aadhaar PDF Signature Verifier at {url}")
+    print(f"PDF Signature Verifier at {url}")
     print("Original PDF is never modified. Ctrl+C to quit.")
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
