@@ -204,3 +204,151 @@ def tamper(raw: bytes) -> bytes:
     if new == old:
         new = old[:-1] + b"1]"
     return raw[: match.start()] + new + raw[match.end() :]
+
+
+class TestPKI:
+    """A root CA kept in memory, for timestamp, revocation and UIDAI cases.
+
+    The root is valid from 60 days ago (so a 10-day-old timestamp still sits
+    inside its validity) and is written as CCAIndia2022.cer in `tmp`, so
+    load_trust_roots() picks it up when CERTS_DIR is `tmp`.
+    """
+
+    __test__ = False  # not a unittest case
+
+    def __init__(
+        self,
+        tmp: Path,
+        *,
+        root_name: str = "Test Root CA",
+        write_root: bool = True,
+        root_file: str = "CCAIndia2022.cer",
+        root_validity: tuple[datetime, datetime] | None = None,
+    ):
+        self.now = datetime.now(timezone.utc)
+        self.root_name = root_name
+        self.root_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        not_before, not_after = root_validity or (self.now - timedelta(days=60), self.now + timedelta(days=60))
+        self.root = _cert(root_name, root_name, self.root_key.public_key(), self.root_key, 1, not_before, not_after, ca=True)
+        self._serial = 100
+        if write_root:
+            (tmp / root_file).write_bytes(self.root.public_bytes(serialization.Encoding.PEM))
+
+    def _next_serial(self) -> int:
+        self._serial += 1
+        return self._serial
+
+    def issue(self, cn: str, *, org: str | None = None, validity=None, time_stamping: bool = False):
+        """A leaf signed by the root: (cryptography cert, private key)."""
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        not_before, not_after = validity or (self.now - timedelta(days=30), self.now + timedelta(days=30))
+        attrs = [x509.NameAttribute(NameOID.COMMON_NAME, cn)]
+        if org:
+            attrs.append(x509.NameAttribute(NameOID.ORGANIZATION_NAME, org))
+        builder = (
+            x509.CertificateBuilder()
+            .subject_name(x509.Name(attrs))
+            .issuer_name(_name(self.root_name))
+            .public_key(key.public_key())
+            .serial_number(self._next_serial())
+            .not_valid_before(not_before)
+            .not_valid_after(not_after)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(_key_usage(ca=False), critical=True)
+        )
+        if time_stamping:
+            builder = builder.add_extension(
+                x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.TIME_STAMPING]), critical=True
+            )
+        return builder.sign(self.root_key, hashes.SHA256()), key
+
+    def crl(self, *, revoked=(), this_update=None, next_update=None, revoked_at=None) -> bytes:
+        """A DER CRL from the root. `revoked` holds certificates to list,
+        revoked at `revoked_at` (default: this_update)."""
+        this_update = this_update or self.now - timedelta(hours=1)
+        next_update = next_update or self.now + timedelta(days=7)
+        builder = (
+            x509.CertificateRevocationListBuilder()
+            .issuer_name(_name(self.root_name))
+            .last_update(this_update)
+            .next_update(next_update)
+        )
+        for cert in revoked:
+            builder = builder.add_revoked_certificate(
+                x509.RevokedCertificateBuilder()
+                .serial_number(cert.serial_number)
+                .revocation_date(revoked_at or this_update)
+                .build()
+            )
+        return builder.sign(self.root_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+
+    def timestamper(self, tsa_cert, tsa_key, *, at: datetime):
+        from pyhanko.sign.timestamps.dummy_client import DummyTimeStamper
+        from pyhanko_certvalidator.registry import SimpleCertificateStore
+
+        return DummyTimeStamper(
+            tsa_cert=_asn1_cert(tsa_cert),
+            tsa_key=_asn1_key(tsa_key),
+            certs_to_embed=SimpleCertificateStore.from_certs([_asn1_cert(self.root)]),
+            fixed_dt=at,
+        )
+
+    def sign(self, raw: bytes, cert, key, *, field_name: str = "Sig1", timestamper=None, meta=None) -> bytes:
+        from pyhanko_certvalidator.registry import SimpleCertificateStore
+
+        signer = SimpleSigner(
+            signing_cert=_asn1_cert(cert),
+            signing_key=_asn1_key(key),
+            cert_registry=SimpleCertificateStore.from_certs([_asn1_cert(self.root)]),
+        )
+        writer = IncrementalPdfFileWriter(BytesIO(raw))
+        meta = meta or PdfSignatureMetadata(field_name=field_name)
+        out = sign_pdf(writer, meta, signer, timestamper=timestamper)
+        return out.getvalue() if hasattr(out, "getvalue") else out.read()
+
+    def sign_with_adobe_revinfo(self, raw: bytes, cert, key, crls: list[bytes]) -> bytes:
+        """Sign with the CRLs in Adobe's revocation-info-archival attribute."""
+        from asn1crypto import crl as asn1_crl
+        from pyhanko_certvalidator import ValidationContext
+
+        vc = ValidationContext(
+            trust_roots=[_asn1_cert(self.root)],
+            crls=[asn1_crl.CertificateList.load(c) for c in crls],
+            allow_fetching=False,
+        )
+        meta = PdfSignatureMetadata(field_name="Sig1", embed_validation_info=True, validation_context=vc)
+        return self.sign(raw, cert, key, meta=meta)
+
+    def add_document_timestamp(self, signed: bytes, tsa_cert, tsa_key) -> bytes:
+        """Append a /DocTimeStamp (not a /Sig) as an incremental update."""
+        from pyhanko.sign.signers.pdf_signer import PdfTimeStamper
+
+        stamper = PdfTimeStamper(self.timestamper(tsa_cert, tsa_key, at=self.now))
+        out = stamper.timestamp_pdf(IncrementalPdfFileWriter(BytesIO(signed)), md_algorithm="sha256")
+        return out.getvalue() if hasattr(out, "getvalue") else out.read()
+
+
+def _asn1_cert(cert):
+    from asn1crypto import x509 as asn1_x509
+
+    return asn1_x509.Certificate.load(cert.public_bytes(serialization.Encoding.DER))
+
+
+def _asn1_key(key):
+    from asn1crypto import keys as asn1_keys
+
+    return asn1_keys.PrivateKeyInfo.load(
+        key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+
+
+def add_dss_crls(signed: bytes, crls: list[bytes]) -> bytes:
+    """Append a DSS holding `crls` as an incremental update (no re-signing)."""
+    from asn1crypto import crl as asn1_crl
+    from pyhanko.sign.validation.dss import DocumentSecurityStore
+
+    buf = BytesIO(signed)
+    DocumentSecurityStore.add_dss(
+        buf, None, crls=[asn1_crl.CertificateList.load(c) for c in crls], embed_roots=False
+    )
+    return buf.getvalue()
