@@ -4,11 +4,9 @@
 
 **Offline PDF digital signature validation for e-Aadhaar (Aadhar), DigiLocker, eSign and other Indian signed PDFs**: pyHanko, CCA India roots, Acrobat-style green tick. No upload. Not affiliated with UIDAI or Adobe.
 
-*Screenshots from v2.3.6, before the Signatures panel replaced the top bar.*
+![A verified e-Aadhaar in the viewer: the green Signature valid tick on the document (personal details redacted)](docs/verified-2.3.6.jpg)
 
-![A verified e-Aadhaar in v2.3.6: the green Signature valid tick on the document (personal details redacted)](docs/verified-2.3.6.jpg)
-
-![Three steps in v2.3.6: 1. Choose your e-Aadhaar, 2. Enter its password, 3. Verify (verification details: UIDAI signer, CCA India 2022 trust anchor, integrity intact)](docs/steps-2.3.6.jpg)
+![Three steps: 1. Choose your e-Aadhaar, 2. Enter its password, 3. Verify (verification details: UIDAI signer, CCA India 2022 trust anchor, integrity intact)](docs/steps-2.3.6.jpg)
 
 Validate the **digital signatures** in your e-Aadhaar, DigiLocker documents, eSign-signed PDFs and other PDFs signed with an Indian DSC, using India's **CCA PKI** trust roots. Everything runs **on your machine**. No cloud, no account.
 
