@@ -159,6 +159,9 @@ class PdfJsVendorTests(unittest.TestCase):
         self.assertLess(body.index("redrawAllSheets()"), body.index("schedulePrintStore()"))
         # One redraw at a time (two verifications close together).
         self.assertLess(body.index("await previous"), body.index("await app.pagesReady"))
+        # Only the last queued redraw enables Print and builds the print copy.
+        self.assertLess(body.index("if (pendingRedraws > 1) return;"), body.index("app.ticksReady = true"))
+        self.assertIn("pendingRedraws -= 1", body[body.index("finally"):])
         sched = re.search(r"function schedulePrintStore\(\) \{([\s\S]*?)\n\}", js)
         self.assertIn("printStoreComplete = false", sched.group(1))
         run = re.search(r"applyValidation\(payload, indices\);\s*showValidationModal\(payload, [^;]*\);\s*finishValidation\(sid\);", js)

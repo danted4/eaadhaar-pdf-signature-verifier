@@ -1132,11 +1132,14 @@ function applyValidation(payload, indices) {
 /** Redraws run one at a time: two verifications close together must not
  *  render the same canvas twice at once. */
 let redrawQueue = Promise.resolve();
+/** Redraws queued or running; Print waits until the last one is done. */
+let pendingRedraws = 0;
 
 async function finishValidation(sid) {
   const previous = redrawQueue;
   let done;
   redrawQueue = new Promise((resolve) => (done = resolve));
+  pendingRedraws += 1;
   try {
     await previous;
     await app.pagesReady;
@@ -1148,11 +1151,15 @@ async function finishValidation(sid) {
       if (app.sessionId === sid) showError(new Error("Could not draw the verification marks on the page."));
     }
     if (app.sessionId !== sid) return;
+    // A later verification is still waiting to draw its ticks: leave Print
+    // and the print copy to that one, so neither can miss its tick.
+    if (pendingRedraws > 1) return;
     app.ticksReady = true;
     updatePrintButton();
     printNote.hidden = true;
     schedulePrintStore();
   } finally {
+    pendingRedraws -= 1;
     done();
   }
 }
