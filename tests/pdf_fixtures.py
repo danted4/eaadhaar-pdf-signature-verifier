@@ -216,17 +216,23 @@ class TestPKI:
 
     __test__ = False  # not a unittest case
 
-    def __init__(self, tmp: Path, *, root_name: str = "Test Root CA", write_root: bool = True):
+    def __init__(
+        self,
+        tmp: Path,
+        *,
+        root_name: str = "Test Root CA",
+        write_root: bool = True,
+        root_file: str = "CCAIndia2022.cer",
+        root_validity: tuple[datetime, datetime] | None = None,
+    ):
         self.now = datetime.now(timezone.utc)
         self.root_name = root_name
         self.root_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.root = _cert(
-            root_name, root_name, self.root_key.public_key(), self.root_key, 1,
-            self.now - timedelta(days=60), self.now + timedelta(days=60), ca=True,
-        )
+        not_before, not_after = root_validity or (self.now - timedelta(days=60), self.now + timedelta(days=60))
+        self.root = _cert(root_name, root_name, self.root_key.public_key(), self.root_key, 1, not_before, not_after, ca=True)
         self._serial = 100
         if write_root:
-            (tmp / "CCAIndia2022.cer").write_bytes(self.root.public_bytes(serialization.Encoding.PEM))
+            (tmp / root_file).write_bytes(self.root.public_bytes(serialization.Encoding.PEM))
 
     def _next_serial(self) -> int:
         self._serial += 1
@@ -256,8 +262,9 @@ class TestPKI:
             )
         return builder.sign(self.root_key, hashes.SHA256()), key
 
-    def crl(self, *, revoked=(), this_update=None, next_update=None) -> bytes:
-        """A DER CRL from the root. `revoked` holds certificates to list."""
+    def crl(self, *, revoked=(), this_update=None, next_update=None, revoked_at=None) -> bytes:
+        """A DER CRL from the root. `revoked` holds certificates to list,
+        revoked at `revoked_at` (default: this_update)."""
         this_update = this_update or self.now - timedelta(hours=1)
         next_update = next_update or self.now + timedelta(days=7)
         builder = (
@@ -270,7 +277,7 @@ class TestPKI:
             builder = builder.add_revoked_certificate(
                 x509.RevokedCertificateBuilder()
                 .serial_number(cert.serial_number)
-                .revocation_date(this_update)
+                .revocation_date(revoked_at or this_update)
                 .build()
             )
         return builder.sign(self.root_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
@@ -286,7 +293,7 @@ class TestPKI:
             fixed_dt=at,
         )
 
-    def sign(self, raw: bytes, cert, key, *, field_name: str = "Sig1", timestamper=None) -> bytes:
+    def sign(self, raw: bytes, cert, key, *, field_name: str = "Sig1", timestamper=None, meta=None) -> bytes:
         from pyhanko_certvalidator.registry import SimpleCertificateStore
 
         signer = SimpleSigner(
@@ -295,7 +302,29 @@ class TestPKI:
             cert_registry=SimpleCertificateStore.from_certs([_asn1_cert(self.root)]),
         )
         writer = IncrementalPdfFileWriter(BytesIO(raw))
-        out = sign_pdf(writer, PdfSignatureMetadata(field_name=field_name), signer, timestamper=timestamper)
+        meta = meta or PdfSignatureMetadata(field_name=field_name)
+        out = sign_pdf(writer, meta, signer, timestamper=timestamper)
+        return out.getvalue() if hasattr(out, "getvalue") else out.read()
+
+    def sign_with_adobe_revinfo(self, raw: bytes, cert, key, crls: list[bytes]) -> bytes:
+        """Sign with the CRLs in Adobe's revocation-info-archival attribute."""
+        from asn1crypto import crl as asn1_crl
+        from pyhanko_certvalidator import ValidationContext
+
+        vc = ValidationContext(
+            trust_roots=[_asn1_cert(self.root)],
+            crls=[asn1_crl.CertificateList.load(c) for c in crls],
+            allow_fetching=False,
+        )
+        meta = PdfSignatureMetadata(field_name="Sig1", embed_validation_info=True, validation_context=vc)
+        return self.sign(raw, cert, key, meta=meta)
+
+    def add_document_timestamp(self, signed: bytes, tsa_cert, tsa_key) -> bytes:
+        """Append a /DocTimeStamp (not a /Sig) as an incremental update."""
+        from pyhanko.sign.signers.pdf_signer import PdfTimeStamper
+
+        stamper = PdfTimeStamper(self.timestamper(tsa_cert, tsa_key, at=self.now))
+        out = stamper.timestamp_pdf(IncrementalPdfFileWriter(BytesIO(signed)), md_algorithm="sha256")
         return out.getvalue() if hasattr(out, "getvalue") else out.read()
 
 

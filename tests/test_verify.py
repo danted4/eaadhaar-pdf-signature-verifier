@@ -363,6 +363,138 @@ class TrustAndTimeTests(unittest.TestCase):
         self.assertEqual(result["reports"][1]["failureReason"], verify.NO_CHAIN_REASON)
 
 
+class ReviewRoundOneTests(unittest.TestCase):
+    """Regressions from the PR #8 review (expired roots, forged UIDAI, revocation rules)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.now = datetime.now(timezone.utc)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _validate(self, pdf: bytes) -> dict:
+        with mock.patch.object(verify, "CERTS_DIR", self.dir):
+            return verify.validate_uploaded_bytes(pdf, None)
+
+    def test_expired_root_never_validates_now(self) -> None:
+        # The root expired yesterday; the leaf is still in date. pyHanko does
+        # not check a plain root's dates, so this used to come back VALID.
+        old = TestPKI(self.dir, root_validity=(self.now - timedelta(days=60), self.now - timedelta(days=1)))
+        leaf, key = old.issue("Test Signer", validity=(self.now - timedelta(days=30), self.now + timedelta(days=30)))
+        report = self._validate(old.sign(blank_pdf_bytes(), leaf, key))["reports"][0]
+        self.assertFalse(report["valid"])
+        self.assertTrue(report["failureReason"].startswith("a certificate in the chain expired"))
+
+    def test_expired_root_with_trusted_timestamp_from_current_root(self) -> None:
+        old = TestPKI(
+            self.dir, root_file="CCAIndia2014.cer",
+            root_validity=(self.now - timedelta(days=60), self.now - timedelta(days=5)),
+        )
+        current = TestPKI(self.dir, root_name="Current Root")
+        leaf, key = old.issue("Test Signer", validity=(self.now - timedelta(days=50), self.now - timedelta(days=6)))
+        tsa, tsa_key = current.issue("Test TSA", time_stamping=True)
+        stamper = current.timestamper(tsa, tsa_key, at=self.now - timedelta(days=20))
+        report = self._validate(old.sign(blank_pdf_bytes(), leaf, key, timestamper=stamper))["reports"][0]
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["timeSource"], "timestamp")
+
+    def test_forged_uidai_certificate_gets_no_hint_or_anchor(self) -> None:
+        TestPKI(self.dir)  # the bundled root, "Test Root CA"
+        # Same issuer *name*, different key: a forgery, and expired.
+        forger = TestPKI(self.dir / "x" if (self.dir / "x").mkdir() is None else self.dir, write_root=False)
+        leaf, key = forger.issue(
+            "DS Unique Identification Authority of India 06",
+            validity=(self.now - timedelta(days=30), self.now - timedelta(days=2)),
+        )
+        report = self._validate(forger.sign(blank_pdf_bytes(), leaf, key))["reports"][0]
+        self.assertFalse(report["valid"])
+        self.assertIsNone(report["hint"])
+        self.assertIsNone(report["trustAnchor"])
+
+    def test_uidai_hint_matches_regardless_of_case(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue(
+            "SOME SIGNER", org="UNIQUE IDENTIFICATION AUTHORITY OF INDIA",
+            validity=(self.now - timedelta(days=30), self.now - timedelta(days=2)),
+        )
+        report = self._validate(pki.sign(blank_pdf_bytes(), leaf, key))["reports"][0]
+        self.assertEqual(report["hint"], verify.UIDAI_HINT)
+        self.assertIn("Test Root CA", report["trustAnchor"])
+
+    def test_tampering_wins_over_embedded_revocation(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        pdf = add_dss_crls(pki.sign(blank_pdf_bytes(), leaf, key), [pki.crl(revoked=[leaf])])
+        report = self._validate(tamper(pdf))["reports"][0]
+        self.assertEqual(report["failureReason"], "document changed after signing")
+        self.assertEqual(report["revocation"], "not-checked")
+
+    def _timestamped(self, pki, leaf, key, at):
+        tsa, tsa_key = pki.issue("Test TSA", time_stamping=True)
+        return pki.sign(blank_pdf_bytes(), leaf, key, timestamper=pki.timestamper(tsa, tsa_key, at=at))
+
+    def test_revocation_after_trusted_timestamp_is_not_revoked(self) -> None:
+        # One rule: a trusted timestamp proves the signing time, so
+        # revocation is judged as of it (in date or rescued alike).
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        pdf = self._timestamped(pki, leaf, key, self.now - timedelta(days=10))
+        later = pki.crl(revoked=[leaf], revoked_at=self.now - timedelta(days=1))
+        report = self._validate(add_dss_crls(pdf, [later]))["reports"][0]
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["revocation"], "embedded")
+
+    def test_revocation_before_trusted_timestamp_is_revoked(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        pdf = self._timestamped(pki, leaf, key, self.now - timedelta(days=10))
+        earlier = pki.crl(revoked=[leaf], revoked_at=self.now - timedelta(days=20))
+        report = self._validate(add_dss_crls(pdf, [earlier]))["reports"][0]
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["revocation"], "revoked")
+
+    def test_stale_crl_that_lists_the_signer_still_revokes(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        stale = pki.crl(
+            revoked=[leaf], this_update=self.now - timedelta(days=20),
+            next_update=self.now - timedelta(days=10), revoked_at=self.now - timedelta(days=25),
+        )
+        result = self._validate(add_dss_crls(pki.sign(blank_pdf_bytes(), leaf, key), [stale]))
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["reports"][0]["revocation"], "revoked")
+        # pyHanko's own text would say VALID; the details say it was overridden.
+        self.assertIn("Overridden: INVALID", result["details"])
+
+    def test_rescued_validated_at_is_the_real_check_time(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Old Signer", validity=(self.now - timedelta(days=30), self.now - timedelta(days=2)))
+        report = self._validate(self._timestamped(pki, leaf, key, self.now - timedelta(days=10)))["reports"][0]
+        self.assertEqual(report["timeSource"], "timestamp")
+        self.assertNotEqual(report["validatedAt"], report["checkedAsOf"])
+        self.assertTrue(report["validatedAt"].startswith(self.now.date().isoformat()))
+
+    def test_adobe_revocation_archive_is_read(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        report = self._validate(pki.sign_with_adobe_revinfo(blank_pdf_bytes(), leaf, key, [pki.crl()]))["reports"][0]
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["revocation"], "embedded")
+
+    def test_document_timestamp_does_not_break_validation(self) -> None:
+        pki = TestPKI(self.dir)
+        leaf, key = pki.issue("Good Signer")
+        tsa, tsa_key = pki.issue("Test TSA", time_stamping=True)
+        pdf = pki.add_document_timestamp(pki.sign(blank_pdf_bytes(), leaf, key), tsa, tsa_key)
+        result = self._validate(pdf)
+        self.assertEqual(len(result["reports"]), 1)
+        self.assertTrue(result["valid"])
+        with mock.patch.object(verify, "CERTS_DIR", self.dir):
+            self.assertEqual(len(verify.preview_pdf_bytes(pdf, None)["widgets"]), 1)
+
+
 class BundledRootTests(unittest.TestCase):
     def _readme_fingerprints(self) -> dict:
         import re

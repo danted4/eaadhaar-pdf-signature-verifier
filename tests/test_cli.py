@@ -60,7 +60,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(lines[0], "Signature 2: INVALID")
         self.assertIn("  Reason: signer certificate expired (2029-02-03)", lines)
         self.assertIn("  Hint: Download again.", lines)
-        self.assertIn("  Revocation: checked using data embedded in the PDF", lines)
+        self.assertIn("  Revocation: signer certificate checked using data embedded in the PDF", lines)
 
     def test_cli_missing_file(self) -> None:
         stderr = io.StringIO()

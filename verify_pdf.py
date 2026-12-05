@@ -16,8 +16,8 @@ from verify import validate_uploaded_bytes  # noqa: E402
 
 
 REVOCATION_TEXT = {
-    "embedded": "checked using data embedded in the PDF",
-    "embedded-unusable": "embedded data too old to use",
+    "embedded": "signer certificate checked using data embedded in the PDF",
+    "embedded-unusable": "embedded data could not be used",
     "revoked": "revoked, according to data embedded in the PDF",
     "not-checked": "not checked (offline)",
 }

@@ -10,18 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Signatures with a trusted timestamp are checked as of the timestamp's time when the only problem is an expired certificate, so a document signed while its certificate was valid stays valid. Signatures without a timestamp (every e-Aadhaar) are still checked as of today
-- Revocation data embedded in a PDF (its DSS, Adobe's revocation archive or the signature's CRLs) is used when present, without going online. Each signature reports whether revocation was checked, and embedded data that is too old never turns a valid signature invalid
+- Revocation data embedded in a PDF (its DSS, Adobe's revocation archive or the signature's CRLs) is used to check the signer certificate when present, without going online. Each signature reports whether revocation was checked. With a trusted timestamp, revocation is judged as of the timestamp. Data that can't be used never turns a valid signature invalid, but a correctly signed revocation list that lists the signer always does, however old it is
 - For a genuine UIDAI signature whose certificate has expired, a hint to download a fresh e-Aadhaar, which is signed with the current certificate
 - The CCA India 2014 and 2011 roots (both expired), so old documents say "a certificate in the chain expired" instead of "does not chain". `certs/README.md` records each root's source and SHA-256. CCA India 2015 SPL is left out because the copy CCA serves fails its own signature check
 - The CLI prints a short summary for each signature: verdict, reason, hint and revocation
 
 ### Changed
 
+- **Breaking:** the CLI `verify_aadhaar.py` is renamed `verify_pdf.py`
 - Each signature in a PDF gets its own verdict in the report; one bad signature no longer hides which others are fine
 
-### Removed
+### Fixed
 
-- **Breaking:** the CLI `verify_aadhaar.py` is renamed `verify_pdf.py`
+- An expired root certificate no longer validates anything as of today: a root's own validity dates are now enforced (this mattered once the expired roots were bundled)
+- A forged certificate that only copies a trusted issuer's name no longer gets the trust anchor named or the UIDAI hint when it is also expired
+- A PDF with a document timestamp (a /DocTimeStamp next to the signatures) is verified instead of failing with an internal error
 
 ## [2.3.7] - 2026-12-04
 

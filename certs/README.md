@@ -1,8 +1,8 @@
 # Bundled trust roots
 
-The CCA India root certificates this app trusts, from the Controller of Certifying Authorities ([cca.gov.in/root_certificate.html](https://cca.gov.in/root_certificate.html)). Every certificate carries its own validity dates, so an expired root never makes anything valid "now". The expired roots are only used when a signature carries a trusted timestamp from while they were valid, and so that an old document is reported as "a certificate in the chain expired" instead of "does not chain".
+The CCA India root certificates this app trusts, from the Controller of Certifying Authorities ([cca.gov.in/root_certificate.html](https://cca.gov.in/root_certificate.html)). Every certificate carries its own validity dates, and the app enforces a root's dates too (`_anchors` in `app/verify.py`), so an expired root never makes anything valid "now". The expired roots are only used when a signature carries a trusted timestamp from while they were valid, and so that an old document is reported as "a certificate in the chain expired" instead of "does not chain".
 
-| File | Root | Valid | SHA-256 of the DER certificate |
+| File | Root | Valid | SHA-256 of the DER certificate (the files are PEM, so hash the decoded DER, not the file) |
 |---|---|---|---|
 | `CCAIndia2022.cer` | CCA India 2022 | 2022-02-02 to 2042-02-02 | `9a3fd3176798e842ddcb12c262f11cfacca70a8b84c6ea6fda30842a95a94cd8` |
 | `CCAIndia2022SPL.cer` | CCA India 2022 SPL | 2022-09-20 to 2042-09-20 | `b724689b79b2ef9421ef8f5cc733eb093851b170ee715177005a09f226d8c91a` |
