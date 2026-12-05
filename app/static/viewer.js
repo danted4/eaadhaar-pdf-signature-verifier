@@ -571,6 +571,9 @@ function clearPrintStore() {
 function schedulePrintStore() {
   printBuildToken += 1;
   const token = printBuildToken;
+  // The old 600 DPI copy lacks the newest ticks: until the rebuild is done,
+  // Print uses the freshly redrawn screen pages instead.
+  printStoreComplete = false;
   const run = () => {
     // A failed build leaves printStoreComplete false, so Print falls back to
     // the on-screen pages: still complete, just at screen resolution.
@@ -1126,20 +1129,32 @@ function applyValidation(payload, indices) {
 
 /** Draw the ticks once every page has rendered, then allow Print and build
  *  the 600 DPI copy. Never re-renders a canvas pdf.js is still drawing. */
+/** Redraws run one at a time: two verifications close together must not
+ *  render the same canvas twice at once. */
+let redrawQueue = Promise.resolve();
+
 async function finishValidation(sid) {
-  await app.pagesReady;
-  if (app.sessionId !== sid) return;
+  const previous = redrawQueue;
+  let done;
+  redrawQueue = new Promise((resolve) => (done = resolve));
   try {
-    await redrawAllSheets();
-  } catch (err) {
-    console.warn("Redraw failed:", err);
-    if (app.sessionId === sid) showError(new Error("Could not draw the verification marks on the page."));
+    await previous;
+    await app.pagesReady;
+    if (app.sessionId !== sid) return;
+    try {
+      await redrawAllSheets();
+    } catch (err) {
+      console.warn("Redraw failed:", err);
+      if (app.sessionId === sid) showError(new Error("Could not draw the verification marks on the page."));
+    }
+    if (app.sessionId !== sid) return;
+    app.ticksReady = true;
+    updatePrintButton();
+    printNote.hidden = true;
+    schedulePrintStore();
+  } finally {
+    done();
   }
-  if (app.sessionId !== sid) return;
-  app.ticksReady = true;
-  updatePrintButton();
-  printNote.hidden = true;
-  schedulePrintStore();
 }
 
 function cnFromSigner(signer) {

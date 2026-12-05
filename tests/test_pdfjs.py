@@ -157,6 +157,10 @@ class PdfJsVendorTests(unittest.TestCase):
         body = finish.group(1)
         self.assertLess(body.index("await app.pagesReady"), body.index("redrawAllSheets()"))
         self.assertLess(body.index("redrawAllSheets()"), body.index("schedulePrintStore()"))
+        # One redraw at a time (two verifications close together).
+        self.assertLess(body.index("await previous"), body.index("await app.pagesReady"))
+        sched = re.search(r"function schedulePrintStore\(\) \{([\s\S]*?)\n\}", js)
+        self.assertIn("printStoreComplete = false", sched.group(1))
         run = re.search(r"applyValidation\(payload, indices\);\s*showValidationModal\(payload, [^;]*\);\s*finishValidation\(sid\);", js)
         self.assertIsNotNone(run, "popup must open before the redraw, which runs after")
 
