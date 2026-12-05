@@ -27,6 +27,8 @@ from pdf_fixtures import (  # noqa: E402
     sign_pdf_bytes,
     sign_with_chain,
     tamper,
+    TestPKI,
+    add_dss_crls,
 )
 
 
@@ -243,6 +245,151 @@ def _stub(**overrides):
     )
     base.update(overrides)
     return SimpleNamespace(**base)
+
+
+class TrustAndTimeTests(unittest.TestCase):
+    """Timestamp rescue, embedded revocation data, the UIDAI hint and mixed results."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls._tmp.name)
+        cls.pki = TestPKI(cls.dir)
+        now = cls.pki.now
+        cls.expired = (now - timedelta(days=30), now - timedelta(days=2))
+        cls.expired_leaf, cls.expired_key = cls.pki.issue("Test Signer", validity=cls.expired)
+        cls.tsa, cls.tsa_key = cls.pki.issue("Test TSA", time_stamping=True)
+        cls.good_leaf, cls.good_key = cls.pki.issue("Good Signer")
+        cls.good_signed = cls.pki.sign(blank_pdf_bytes(), cls.good_leaf, cls.good_key)
+        other_dir = cls.dir / "other"
+        other_dir.mkdir()
+        cls.other = TestPKI(other_dir, root_name="Other Root", write_root=False)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def _validate(self, pdf: bytes) -> dict:
+        with mock.patch.object(verify, "CERTS_DIR", self.dir):
+            return verify.validate_uploaded_bytes(pdf, None)
+
+    def _report(self, pdf: bytes) -> dict:
+        return self._validate(pdf)["reports"][0]
+
+    def _expired_with_timestamp(self, timestamper) -> bytes:
+        return self.pki.sign(blank_pdf_bytes(), self.expired_leaf, self.expired_key, timestamper=timestamper)
+
+    def _expiry(self) -> str:
+        return f"signer certificate expired ({self.expired[1].astimezone().date().isoformat()})"
+
+    def test_trusted_timestamp_rescues_expired_signer(self) -> None:
+        at = self.pki.now - timedelta(days=10)
+        report = self._report(self._expired_with_timestamp(self.pki.timestamper(self.tsa, self.tsa_key, at=at)))
+        self.assertTrue(report["valid"])
+        self.assertIsNone(report["failureReason"])
+        self.assertEqual(report["timeSource"], "timestamp")
+        self.assertEqual(report["timestampAuthority"], "Test TSA")
+        self.assertIsNotNone(report["checkedAsOf"])
+
+    def test_no_timestamp_stays_expired(self) -> None:
+        # Every e-Aadhaar: no timestamp, so checked as of now, exactly as before.
+        report = self._report(self.pki.sign(blank_pdf_bytes(), self.expired_leaf, self.expired_key))
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["failureReason"], self._expiry())
+        self.assertEqual(report["timeSource"], "current time")
+
+    def test_untrusted_timestamp_does_not_rescue(self) -> None:
+        tsa, key = self.other.issue("Other TSA", time_stamping=True)
+        stamper = self.other.timestamper(tsa, key, at=self.pki.now - timedelta(days=10))
+        report = self._report(self._expired_with_timestamp(stamper))
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["failureReason"], f"{self._expiry()}; {verify.UNTRUSTED_TIMESTAMP_NOTE}")
+
+    def test_timestamp_after_expiry_does_not_rescue(self) -> None:
+        stamper = self.pki.timestamper(self.tsa, self.tsa_key, at=self.pki.now - timedelta(days=1))
+        report = self._report(self._expired_with_timestamp(stamper))
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["failureReason"], self._expiry())
+
+    def test_revocation_not_checked_without_embedded_data(self) -> None:
+        self.assertEqual(self._report(self.good_signed)["revocation"], "not-checked")
+
+    def test_embedded_crl_checked(self) -> None:
+        report = self._report(add_dss_crls(self.good_signed, [self.pki.crl()]))
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["revocation"], "embedded")
+
+    def test_embedded_crl_revoked_is_invalid(self) -> None:
+        result = self._validate(add_dss_crls(self.good_signed, [self.pki.crl(revoked=[self.good_leaf])]))
+        self.assertFalse(result["valid"])
+        self.assertFalse(result["widgets"][0]["valid"])
+        self.assertEqual(result["reports"][0]["failureReason"], "signer certificate revoked")
+        self.assertEqual(result["reports"][0]["revocation"], "revoked")
+
+    def test_stale_embedded_crl_never_flips_a_valid_verdict(self) -> None:
+        now = self.pki.now
+        stale = self.pki.crl(this_update=now - timedelta(days=20), next_update=now - timedelta(days=10))
+        report = self._report(add_dss_crls(self.good_signed, [stale]))
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["revocation"], "embedded-unusable")
+
+    def test_uidai_hint_for_trusted_expired_uidai_signer(self) -> None:
+        leaf, key = self.pki.issue(
+            "DS Unique Identification Authority of India 06",
+            org="UNIQUE IDENTIFICATION AUTHORITY OF INDIA",
+            validity=self.expired,
+        )
+        result = self._validate(self.pki.sign(blank_pdf_bytes(), leaf, key))
+        self.assertEqual(result["reports"][0]["hint"], verify.UIDAI_HINT)
+        self.assertEqual(result["widgets"][0]["hint"], verify.UIDAI_HINT)
+
+    def test_no_uidai_hint_for_lookalike_or_other_reasons(self) -> None:
+        # Same name, but the chain goes to a root we don't bundle.
+        leaf, key = self.other.issue("DS Unique Identification Authority of India 06", validity=self.expired)
+        self.assertIsNone(self._report(self.other.sign(blank_pdf_bytes(), leaf, key))["hint"])
+        # Genuine-looking UIDAI signer, but the file was changed: no hint.
+        leaf, key = self.pki.issue("DS Unique Identification Authority of India 06", validity=self.expired)
+        self.assertIsNone(self._report(tamper(self.pki.sign(blank_pdf_bytes(), leaf, key)))["hint"])
+        # A non-UIDAI expired signer: no hint.
+        self.assertIsNone(self._report(self.pki.sign(blank_pdf_bytes(), self.expired_leaf, self.expired_key))["hint"])
+
+    def test_mixed_results_are_per_signature(self) -> None:
+        first = self.pki.sign(blank_pdf_bytes(), self.good_leaf, self.good_key, field_name="Sig1")
+        leaf, key = self.other.issue("Other Signer")
+        result = self._validate(self.other.sign(first, leaf, key, field_name="Sig2"))
+        self.assertFalse(result["valid"])
+        self.assertEqual([w["valid"] for w in result["widgets"]], [True, False])
+        self.assertIsNone(result["reports"][0]["failureReason"])
+        self.assertEqual(result["reports"][1]["failureReason"], verify.NO_CHAIN_REASON)
+
+
+class BundledRootTests(unittest.TestCase):
+    def _readme_fingerprints(self) -> dict:
+        import re
+
+        text = (REPO_ROOT / "certs" / "README.md").read_text(encoding="utf-8")
+        return dict(re.findall(r"`(CCAIndia\w+\.cer)`[^\n]*?`([0-9a-f]{64})`", text))
+
+    def test_every_root_matches_its_recorded_fingerprint(self) -> None:
+        import hashlib
+
+        from asn1crypto import pem
+
+        recorded = self._readme_fingerprints()
+        self.assertEqual(sorted(recorded), sorted(verify.CCA_ROOTS))
+        for name in verify.CCA_ROOTS:
+            with self.subTest(name):
+                data = (REPO_ROOT / "certs" / name).read_bytes()
+                if pem.detect(data):
+                    _, _, data = pem.unarmor(data)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), recorded[name])
+
+    def test_at_least_one_bundled_root_is_valid_now(self) -> None:
+        # Catches the 2042 cliff (CCA India 2022) years ahead.
+        now = datetime.now(timezone.utc)
+        roots = verify.load_trust_roots()
+        self.assertEqual(len(roots), len(verify.CCA_ROOTS))
+        self.assertTrue(any(r.not_valid_before <= now < r.not_valid_after for r in roots))
 
 
 class FailureReasonPrecedenceTests(unittest.TestCase):

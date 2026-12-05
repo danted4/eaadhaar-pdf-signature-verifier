@@ -75,5 +75,5 @@ echo
 echo "Then open http://127.0.0.1:8765/ in your browser."
 echo
 echo "CLI validation (optional):"
-echo "  .venv/bin/python verify_aadhaar.py /path/to/your.pdf -p YOUR_PASSWORD"
+echo "  .venv/bin/python verify_pdf.py /path/to/your.pdf -p YOUR_PASSWORD"
 echo

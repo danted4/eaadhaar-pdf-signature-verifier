@@ -11,7 +11,7 @@ A local-only tool that validates the UIDAI digital signature in a password-prote
 ```bash
 ./setup.sh                      # one-time: creates .venv, installs requirements.txt (pinned), checks certs/
 ./everify-app [PORT]            # runs app/server.py on 127.0.0.1:8765 (or PORT); opens a browser
-.venv/bin/python verify_aadhaar.py file.pdf -p PASSWORD   # CLI; exits 0 only if VALID
+.venv/bin/python verify_pdf.py file.pdf -p PASSWORD   # CLI; exits 0 only if VALID
 
 # Full test suite (stdlib unittest; no pytest)
 .venv/bin/python -m unittest discover -s tests -v
@@ -42,7 +42,9 @@ Validation must never run on pikepdf-resaved bytes: re-saving breaks signature b
 
 **Errors and verdicts.** After a PDF is open, `showError` in `viewer.js` routes every app error to the amber `#docbar-alert` inside the bar, and the bar's colour/title stay reserved for the signature verdict. Before that, errors go to `#error` on the upload screen. INVALID reasons are computed server-side by `verify._failure_reason` (exposed as `failureReason`), and `trustAnchor` is `None` unless a chain was established.
 
-**CLI** (`verify_aadhaar.py`) puts `app/` on `sys.path` and calls the same `validate_uploaded_bytes`; there is deliberately only one validation path.
+**Trust and time** (`_validate_signature` in `verify.py`). Each signature gets a fresh `ValidationContext` per pass (it caches paths). If the first pass fails only on certificate expiry (`_expiry_only`) and the signature timestamp is intact, valid and trusted *as of now*, it is re-validated with `moment` = the timestamp time (`timeSource: "timestamp"`). No timestamp, as with every e-Aadhaar, means checked as of now. Embedded revocation data (DSS, Adobe revocation archive, CMS crls; never fetched) is only used by a separate probe of the signer (`_revocation_probe` → `revocation`: embedded / not-checked / embedded-unusable / revoked). The main pass never sees it, so stale data can't turn a valid signature invalid; only `revoked` flips the verdict. The UIDAI re-download `hint` needs a UIDAI subject, an established chain and an expiry reason. Bundled roots and their fingerprints are listed in `certs/README.md` (a test checks them).
+
+**CLI** (`verify_pdf.py`, renamed from `verify_aadhaar.py` in 3.0.0) puts `app/` on `sys.path` and calls the same `validate_uploaded_bytes`; there is deliberately only one validation path.
 
 ## Tests
 

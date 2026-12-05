@@ -223,8 +223,8 @@ Steps **2–10** are the same on every platform (browser UI). Only **step 1** (s
 
 > **Optional.** Quick terminal check: same cryptographic validation as Part B, without the browser or green-tick UI. For normal use, stick with [Part B](#part-b-verify-in-the-browser-recommended).
 
-**macOS / Linux:** `.venv/bin/python verify_aadhaar.py ~/Downloads/EAadhaar_xxxx.pdf -p YOUR_PASSWORD`  
-**Windows:** `.venv\Scripts\python verify_aadhaar.py C:\Users\You\Downloads\EAadhaar_xxxx.pdf -p YOUR_PASSWORD`
+**macOS / Linux:** `.venv/bin/python verify_pdf.py ~/Downloads/EAadhaar_xxxx.pdf -p YOUR_PASSWORD`  
+**Windows:** `.venv\Scripts\python verify_pdf.py C:\Users\You\Downloads\EAadhaar_xxxx.pdf -p YOUR_PASSWORD`
 
 Success ends with **`Bottom line: VALID`**.
 
@@ -358,7 +358,7 @@ eaadhaar-pdf-signature-verifier/
 ├── everify-app.bat        # Launch viewer (Windows)
 ├── setup.sh               # One-time setup (macOS / Linux)
 ├── setup.bat              # One-time setup (Windows)
-├── verify_aadhaar.py      # CLI verifier (uses app.verify)
+├── verify_pdf.py          # CLI verifier (uses app.verify)
 ├── tests/                 # Hermetic unittest suite
 ├── CHANGELOG.md
 └── requirements.txt
