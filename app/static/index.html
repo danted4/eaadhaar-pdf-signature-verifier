@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PDF Signature Verifier</title>
-  <link rel="stylesheet" href="/static/styles.css?v=21">
+  <link rel="stylesheet" href="/static/styles.css?v=26">
   <script src="/static/pdfjs/pdf.min.js"></script>
 </head>
 <body>
@@ -71,16 +71,18 @@
           <div id="resultSub" class="result-sub"></div>
           <p id="resultHint" class="result-hint" hidden></p>
         </div>
-        <button type="button" id="verifyBtn" class="verify-btn">Verify all</button>
       </div>
       <details id="sigListWrap" class="siglist-wrap">
         <summary id="sigListSummary" class="siglist-summary">Signatures</summary>
+        <label id="selectAllRow" class="select-all" hidden><input type="checkbox" id="selectAll"> Select all</label>
         <ul id="sigList" class="siglist"></ul>
       </details>
+      <button type="button" id="verifyBtn" class="verify-btn">Verify signature</button>
       <div class="sig-actions">
-        <button type="button" id="print" disabled title="Verify the signature first">Print</button>
+        <button type="button" id="print" class="print-btn" aria-disabled="true" title="Verify at least one signature first">Print</button>
         <button type="button" id="again" class="ghost">Open another</button>
       </div>
+      <p id="printNote" class="print-note" role="status" hidden></p>
       <div id="messages" class="messages" role="alert" hidden></div>
     </aside>
     <div id="pages" class="pages"></div>
@@ -105,6 +107,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/viewer.js?v=37"></script>
+  <script type="module" src="/static/viewer.js?v=42"></script>
 </body>
 </html>

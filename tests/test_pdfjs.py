@@ -94,14 +94,17 @@ class PdfJsVendorTests(unittest.TestCase):
 
     def test_signatures_panel_structure(self) -> None:
         # The document bar is gone (3.0.0): the panel holds the result card,
-        # Verify all / Details, the list, the actions and the Messages box.
+        # one Verify button, the list, the actions and the Messages box.
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("docbar", html)
         self.assertRegex(html, r'<aside id="sigpanel" class="sigpanel" aria-label="Signatures">')
         self.assertRegex(html, r'<div id="resultCard" class="result-card neutral">')
         self.assertRegex(html, r'<button type="button" id="verifyBtn"')
         self.assertRegex(html, r'<ul id="sigList" class="siglist">')
-        self.assertRegex(html, r'<button type="button" id="print"[^>]*\bdisabled')
+        # Print is never truly disabled, so a click can explain what to do.
+        self.assertRegex(html, r'<button type="button" id="print" class="print-btn" aria-disabled="true" title="Verify at least one signature first">')
+        self.assertRegex(html, r'<input type="checkbox" id="selectAll">')
+        self.assertRegex(html, r'<p id="printNote" class="print-note" role="status" hidden>')
         self.assertRegex(html, r'<button type="button" id="again"')
         # Post-preview errors render here (showError in viewer.js); role=alert
         # makes screen readers announce them.
@@ -111,6 +114,8 @@ class PdfJsVendorTests(unittest.TestCase):
         self.assertIn("messagesEl.textContent = msg", js)
         # Signature items are real buttons, so keyboard users can reach them.
         self.assertIn('button.className = `sig-item ${status}`', js)
+        # One checkbox per signature left to verify, each with an accessible name.
+        self.assertIn('box.setAttribute("aria-label", `Select signature ${index + 1} to verify`)', js)
 
     def test_ticks_are_per_signature(self) -> None:
         js = _strip_js_comments((STATIC / "viewer.js").read_text(encoding="utf-8"))
@@ -119,7 +124,11 @@ class PdfJsVendorTests(unittest.TestCase):
         self.assertTrue(uses)
         for args in uses:
             with self.subTest(args=args):
-                self.assertIn("widget.valid === true", args)
+                self.assertIn("shownValid(index)", args)
+        shown = re.search(r"function shownValid\(index\) \{([\s\S]*?)\n\}", js)
+        self.assertIsNotNone(shown)
+        # Verified by the user and passed: nothing else gets a tick.
+        self.assertIn("app.verified.has(index) && app.widgets[index]?.valid === true", shown.group(1))
 
     def test_stamp_fallback_never_claims_uidai(self) -> None:
         # bodyLines() falls back when a PDF has no Acrobat body lines (never an
@@ -148,7 +157,7 @@ class PdfJsVendorTests(unittest.TestCase):
         body = finish.group(1)
         self.assertLess(body.index("await app.pagesReady"), body.index("redrawAllSheets()"))
         self.assertLess(body.index("redrawAllSheets()"), body.index("schedulePrintStore()"))
-        run = re.search(r"applyValidation\(payload\);\s*showValidationModal\(payload, \{ trigger \}\);\s*finishValidation\(sid\);", js)
+        run = re.search(r"applyValidation\(payload, indices\);\s*showValidationModal\(payload, [^;]*\);\s*finishValidation\(sid\);", js)
         self.assertIsNotNone(run, "popup must open before the redraw, which runs after")
 
     def test_header_and_panel_are_sticky(self) -> None:

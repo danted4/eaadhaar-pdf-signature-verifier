@@ -507,6 +507,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   color: var(--red);
 }
 .result-text { flex: 1 1 0; min-width: 0; }
+/* The card keeps one height in every state, so nothing under it moves when
+   the verdict arrives: the sub-line is held to three lines. */
+.result-card { min-height: 112px; }
+.result-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
 .result-title { display: block; font-size: 15px; line-height: 1.3; }
 .result-sub { font-size: 12px; opacity: 0.88; margin-top: 3px; overflow-wrap: anywhere; }
 .result-hint {
@@ -519,15 +529,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 }
 .result-hint[hidden] { display: none; }
 .result-hint a { color: #fff; font-weight: 700; text-underline-offset: 2px; }
-.verify-btn {
-  flex: 1 0 100%;
-  padding: 9px 14px;
-  font-size: 13px;
-  background: #fff;
-  color: var(--ink);
+/* The one action: Verify (blue, primary) until everything is verified, then
+   Details (quiet). */
+.verify-btn { width: 100%; padding: 11px 14px; font-size: 14px; }
+/* Greyed out when nothing is ticked or everything is verified. */
+.verify-btn:disabled {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(232, 236, 245, 0.5);
   box-shadow: none;
 }
-.verify-btn:hover:not(:disabled) { background: #f1f3f8; box-shadow: none; }
 
 /* Signature list: each item is a button (reachable by keyboard). */
 .siglist-wrap { min-width: 0; }
@@ -541,12 +553,41 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   color: rgba(232, 236, 245, 0.55);
 }
 .siglist-summary::-webkit-details-marker { display: none; }
-.siglist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.select-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px 2px;
+  font-size: 12px;
+  color: rgba(232, 236, 245, 0.8);
+  cursor: pointer;
+}
+.select-all[hidden] { display: none; }
+.select-all.is-idle { visibility: hidden; }
+.select-all input,
+.sig-check { width: 16px; height: 16px; margin: 0; accent-color: #4f6bed; cursor: pointer; flex-shrink: 0; }
+/* Many signatures scroll inside the list, so Verify and Print stay in view. */
+.siglist {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 44vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* A row: [fixed slot: checkbox or status icon] [signature button]. */
+.sig-row { display: flex; align-items: center; gap: 8px; }
+.sig-lead { width: 18px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
 .sig-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 66px;
   padding: 9px 10px;
   border-radius: 10px;
   text-align: left;
@@ -561,14 +602,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .sig-status {
   width: 16px;
   height: 16px;
-  margin-top: 1px;
   border-radius: 50%;
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.25);
   position: relative;
 }
-.sig-item.valid .sig-status { background: #1878e0; }
-.sig-item.valid .sig-status::after {
+.sig-status.valid { background: #1878e0; }
+.sig-status.valid::after {
   content: "";
   position: absolute;
   left: 5.5px;
@@ -579,8 +619,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
-.sig-item.invalid .sig-status { background: #d23b31; }
-.sig-item.invalid .sig-status::after {
+.sig-status.invalid { background: #d23b31; }
+.sig-status.invalid::after {
   content: "!";
   position: absolute;
   inset: 0;
@@ -591,19 +631,58 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   font-weight: 900;
   color: #fff;
 }
-.sig-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sig-name { font-weight: 600; overflow-wrap: anywhere; }
+.sig-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+/* One line each, cut with an ellipsis (the full text is in the tooltip). */
+.sig-name,
+.sig-meta,
+.sig-action { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sig-go { align-self: center; font-size: 18px; line-height: 1; color: rgba(232, 236, 245, 0.45); }
+.sig-item:hover .sig-go,
+.sig-item:focus-visible .sig-go { color: #fff; }
+.sig-name { font-weight: 600; }
 .sig-meta { font-size: 11px; color: rgba(232, 236, 245, 0.6); }
-.sig-reason { font-size: 11px; color: #ffb4ad; overflow-wrap: anywhere; }
+.sig-action { font-size: 11px; color: #8fa2ff; }
+.sig-action.sig-reason { color: #ffb4ad; }
+.sig-item:hover .sig-action:not(.sig-reason),
+.sig-item:focus-visible .sig-action:not(.sig-reason) { text-decoration: underline; text-underline-offset: 2px; }
 
-.sig-actions { display: flex; gap: 8px; }
+/* A divider sets Print / Open another apart from verifying. */
+.sig-actions { display: flex; gap: 8px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
 .sig-actions button { flex: 1 1 0; padding: 9px 12px; font-size: 13px; }
-.sig-actions button:not(.ghost) {
+/* Print: quiet until it can print; green and primary once a verified
+   signature is valid. Never truly disabled (aria-disabled), so a click can
+   explain what to do. */
+.print-btn {
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow: none;
 }
-.sig-actions button:not(.ghost):hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); box-shadow: none; }
+.print-btn:hover { background: rgba(255, 255, 255, 0.18); box-shadow: none; }
+.print-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; transform: none !important; }
+.print-btn.print-ready {
+  background: linear-gradient(135deg, #1f9d55, #188548);
+  border-color: #1f9d55;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(31, 157, 85, 0.35);
+}
+.print-btn.print-ready:hover { box-shadow: 0 8px 20px rgba(31, 157, 85, 0.45); }
+.print-note {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(79, 107, 237, 0.18);
+  border: 1px solid rgba(143, 162, 255, 0.4);
+  color: #dfe5ff;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.print-note[hidden] { display: none; }
+/* "Look here": pulses the list and Verify when Print is clicked too early. */
+.attention { animation: attention 0.6s ease 2; border-radius: 10px; }
+@keyframes attention {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(143, 162, 255, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(143, 162, 255, 0.75); }
+}
 .sig-actions button.ghost { background: #fff; color: var(--ink); box-shadow: none; }
 .sig-actions button.ghost:hover:not(:disabled) { background: #f1f3f8; box-shadow: none; }
 
@@ -814,10 +893,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
     flex-wrap: nowrap;
     align-items: center;
     padding: 10px 12px;
+    min-height: 0;
   }
   .result-sub,
   .result-hint { display: none; }
-  .verify-btn { flex: 0 0 auto; }
   .messages { order: 2; margin-top: 10px; }
   .siglist-wrap {
     order: 3;
@@ -831,12 +910,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   .siglist-wrap[open] .siglist-summary { margin-bottom: 8px; }
   .siglist-summary::after { content: " \25B8"; }
   .siglist-wrap[open] .siglist-summary::after { content: " \25BE"; }
-  .sig-actions { order: 4; margin-top: 10px; }
-  .workspace .pages { order: 5; padding-top: 20px; }
+  .verify-btn { order: 4; width: auto; margin-top: 10px; }
+  .sig-actions { order: 5; margin-top: 12px; }
+  .siglist { max-height: 50vh; }
+  .print-note { order: 6; margin-top: 8px; }
+  .workspace .pages { order: 7; padding-top: 20px; }
 }
 /* The reason and hint return under the one-line card when there is room. */
 @media (min-width: 600px) and (max-width: 899px) {
-  .result-sub { display: block; }
+  .result-sub { display: -webkit-box; }
   .result-hint:not([hidden]) { display: block; }
 }
 

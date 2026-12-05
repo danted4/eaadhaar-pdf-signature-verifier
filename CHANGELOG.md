@@ -11,8 +11,10 @@ Renamed **PDF Signature Verifier** (repository `offline-pdf-signature-verifier`,
 
 ### Added
 
-- A **Signatures panel** on the right (above the pages on narrow windows). It holds the result card (not verified yet, verifying, valid, problems, couldn't verify), a **Verify all** button ("Verify signature" when there is one; it becomes **Details** afterwards, reopening the popup), the list of signatures, Print, Open another and a messages box for app errors. Verifying from the keyboard is now possible
-- Each signature in the list is a button: it scrolls to the signature and highlights its box, and after verifying opens that signature's details. The signer's name is shown only for a signature that passed
+- A **Signatures panel** on the right (above the pages on narrow windows). It holds the result card (not verified yet, verifying, valid, problems, couldn't verify), the list of signatures, one **Verify** button, Print, Open another and a messages box for app errors. Verifying from the keyboard is now possible
+- Each signature has a checkbox, with **Select all** when there are several; the button verifies the ticked ones ("Verify all (2)", "Verify selected (1)", or "Verify signature" for a single-signature PDF such as e-Aadhaar, which has no checkbox). Clicking a ? stamp on the page verifies just that signature. A long list scrolls so the buttons stay in view
+- Each signature row scrolls to its stamp and highlights it; once verified it says "Click to see details" and opens that signature's details. The signer's name is shown only for a signature that passed
+- Print turns green once a verified signature is valid. Before that, hovering it says to verify first, and clicking it highlights the signatures and the Verify button
 - The popup shows each signature's result, what to do (for an expired UIDAI certificate), the time it was checked as of, and whether revocation was checked
 - The danted4 byline in the top strip: "v3.0.0 · by danted4", where the version links to its release notes and danted4 to the GitHub profile
 - Signatures with a trusted timestamp are checked as of the timestamp's time when the only problem is an expired certificate, so a document signed while its certificate was valid stays valid. Signatures without a timestamp (every e-Aadhaar) are still checked as of today

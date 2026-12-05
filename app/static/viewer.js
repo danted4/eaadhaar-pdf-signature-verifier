@@ -96,6 +96,9 @@ const verifyBtn = document.getElementById("verifyBtn");
 const sigListWrap = document.getElementById("sigListWrap");
 const sigListSummary = document.getElementById("sigListSummary");
 const sigList = document.getElementById("sigList");
+const selectAllRow = document.getElementById("selectAllRow");
+const selectAll = document.getElementById("selectAll");
+const printNote = document.getElementById("printNote");
 const messagesEl = document.getElementById("messages");
 const printBtn = document.getElementById("print");
 const pdfInput = document.getElementById("pdf");
@@ -114,8 +117,8 @@ const validationModalBody = document.getElementById("validationModalBody");
 const validationModalAction = document.getElementById("validationModalAction");
 
 /**
- * lastValidation keeps the whole /api/validate reply so Details (and the
- * signature items) can reopen the popup after it was closed.
+ * lastValidation keeps the whole /api/validate reply so the signature rows can
+ * reopen the popup after it was closed.
  * @type {{ sessionId: string|null, widgets: object[], validated: boolean, valid: boolean|null, validating: boolean, verifyFailed: boolean, pdfDoc: object|null, sheets: object[], lastValidation: object|null, pagesReady: Promise<void>, ticksReady: boolean }}
  */
 const app = {
@@ -132,6 +135,10 @@ const app = {
   pagesReady: Promise.resolve(),
   /** True once the verdict's ticks are on the pages; Print waits for it. */
   ticksReady: false,
+  /** Indices of the signatures ticked for the next Verify. */
+  selected: new Set(),
+  /** Indices of the signatures the user has verified (results shown). */
+  verified: new Set(),
 };
 
 function formatBytes(n) {
@@ -288,19 +295,33 @@ document.getElementById("again").addEventListener("click", () => {
   resetApp();
 });
 
+/** Print is never truly disabled (aria-disabled), so a click can explain why. */
 printBtn.addEventListener("click", () => {
-  if (!app.validated || printing) return;
+  if (printing) return;
+  if (!printReady()) {
+    explainPrint();
+    return;
+  }
   clearAlert();
   printDocument();
 });
 
-// Verify all / Retry before a result, Details (reopen the popup) after.
+// One button: Verify the ticked signatures. It stays in place (greyed out
+// once everything is verified) so nothing below it ever moves.
 verifyBtn.addEventListener("click", () => {
-  if (app.validated) {
-    if (app.lastValidation) showValidationModal(app.lastValidation, { trigger: verifyBtn });
-    return;
+  const unverified = unverifiedIndices();
+  if (!unverified.length) return;
+  // The last one left needs no ticking.
+  const picked = unverified.length === 1 ? unverified : unverified.filter((i) => app.selected.has(i));
+  if (picked.length) runValidation(picked, verifyBtn);
+});
+
+selectAll.addEventListener("change", () => {
+  for (const i of unverifiedIndices()) {
+    if (selectAll.checked) app.selected.add(i);
+    else app.selected.delete(i);
   }
-  runValidation(verifyBtn);
+  renderPanel();
 });
 
 /** The same query as the stacked layout in styles.css, so the two never disagree
@@ -530,6 +551,8 @@ function resetApp() {
   app.lastValidation = null;
   app.pagesReady = Promise.resolve();
   app.ticksReady = false;
+  app.selected = new Set();
+  app.verified = new Set();
   modalTrigger = null;
   printing = false;
   printToken += 1;
@@ -562,7 +585,7 @@ function schedulePrintStore() {
 
 async function buildPrintStore(token) {
   const store = printStoreEl();
-  if (!store || !app.pdfDoc || !app.validated || token !== printBuildToken) return;
+  if (!store || !app.pdfDoc || !app.verified.size || token !== printBuildToken) return;
   printStoreComplete = false;
   store.replaceChildren();
 
@@ -577,12 +600,12 @@ async function buildPrintStore(token) {
     // "Open another" may have cleared the store while this page rendered.
     if (token !== printBuildToken) return;
 
-    // Ticks only on the signatures that passed; failing ones keep the
+    // Ticks only on verified signatures that passed; the rest keep the
     // PDF's own stamp, as on screen.
-    for (const widget of app.widgets) {
-      if (widget.pageIndex !== sheet.pageIndex) continue;
-      drawValidityMark(ctx, widget, viewport, widget.valid === true);
-    }
+    app.widgets.forEach((widget, index) => {
+      if (widget.pageIndex !== sheet.pageIndex) return;
+      drawValidityMark(ctx, widget, viewport, shownValid(index));
+    });
 
     const wrap = document.createElement("div");
     wrap.className = "sheet";
@@ -620,106 +643,237 @@ function plural(n, one, many) {
   return n === 1 ? one : many;
 }
 
-/** Print waits for the verdict and for its ticks to be on the pages. */
-function updatePrintButton() {
-  const ready = app.validated && app.ticksReady;
-  printBtn.disabled = !ready;
-  printBtn.title = ready ? "" : app.validated ? "Drawing the verification marks…" : "Verify the signature first";
+/** A tick is drawn only for a signature the user verified and that passed. */
+function shownValid(index) {
+  return app.verified.has(index) && app.widgets[index]?.valid === true;
 }
 
-/** Everything in the Signatures panel: result card, list and Print. */
+function unverifiedIndices() {
+  return app.widgets.map((_, i) => i).filter((i) => !app.verified.has(i));
+}
+
+/** Print works once something is verified and its ticks are drawn. */
+function printReady() {
+  return app.verified.size > 0 && app.ticksReady;
+}
+
+function updatePrintButton() {
+  const ready = printReady();
+  const anyValid = app.widgets.some((_, i) => shownValid(i));
+  printBtn.setAttribute("aria-disabled", String(!ready));
+  // Green and primary once at least one verified signature passed.
+  printBtn.classList.toggle("print-ready", ready && anyValid);
+  printBtn.title = ready
+    ? anyValid
+      ? "Print with the green tick on each valid signature"
+      : "No verified signature is valid: the printout shows the PDF's own stamps"
+    : app.verified.size
+      ? "Drawing the verification marks…"
+      : "Verify at least one signature first";
+}
+
+let printNoteTimer = null;
+
+/** Print clicked too early: point at what to do instead of doing nothing. */
+function explainPrint() {
+  printNote.textContent = app.verified.size
+    ? "Almost ready: drawing the verification marks."
+    : "Verify at least one signature first. Valid signatures print with a green tick.";
+  printNote.hidden = false;
+  clearTimeout(printNoteTimer);
+  printNoteTimer = setTimeout(() => (printNote.hidden = true), 4000);
+  if (!app.verified.size) {
+    // Make sure the list can be seen (it folds on narrow windows), then pulse it.
+    sigListWrap.open = true;
+    for (const el of [sigListWrap, verifyBtn]) {
+      el.classList.remove("attention");
+      void el.offsetWidth; // restart the animation
+      el.classList.add("attention");
+    }
+  }
+}
+
+/** Everything in the Signatures panel: result card, list, Verify and Print. */
 function renderPanel() {
   const count = app.widgets.length;
+  const verified = [...app.verified].sort((a, b) => a - b);
+  const unverified = unverifiedIndices();
+  const failed = verified.filter((i) => !app.widgets[i].valid);
+  const anyHidden = app.widgets.some((w) => !hasVisibleBox(w));
   resultCard.classList.remove("neutral", "validating", "valid", "invalid", "failed");
   updatePrintButton();
-  verifyBtn.disabled = app.validating;
+  if (printReady()) printNote.hidden = true;
   fillHint(resultHint, null);
 
   if (app.validating) {
     resultCard.classList.add("validating");
     resultTitle.textContent = "Verifying…";
-    resultSub.textContent = `Checking ${count} ${plural(count, "signature", "signatures")}`;
-    verifyBtn.textContent = plural(count, "Verify signature", "Verify all");
-  } else if (!app.validated && app.verifyFailed) {
+    resultSub.textContent = "Checking the signatures";
+  } else if (!verified.length && app.verifyFailed) {
     resultCard.classList.add("failed");
     resultTitle.textContent = "Couldn't verify";
     resultSub.textContent = "See the message below.";
-    verifyBtn.textContent = "Retry";
-  } else if (!app.validated) {
+  } else if (!verified.length) {
     resultCard.classList.add("neutral");
     resultTitle.textContent = "Not verified yet";
-    resultSub.textContent = `${count} ${plural(count, "signature", "signatures")} · click a stamp or verify here`;
-    verifyBtn.textContent = plural(count, "Verify signature", "Verify all");
+    // Not every signature has a ? stamp, so say both ways.
+    resultSub.textContent = anyHidden
+      ? "If you see a ? stamp on the page, click it to verify that signature (a signature without a stamp: click its page), or use Verify below."
+      : `If you see a ? stamp on the page, click it to verify that signature, or use Verify below.`;
   } else {
-    const failed = app.widgets.filter((w) => !w.valid);
-    resultCard.classList.add(app.valid ? "valid" : "invalid");
-    verifyBtn.textContent = "Details";
-    if (app.valid) {
-      resultTitle.textContent = plural(count, "Signature is valid", "All signatures are valid");
-      const first = app.widgets[0];
-      resultSub.textContent =
-        count === 1 && first ? first.signerCn || cnFromSigner(first.signer) : `${count} signatures`;
+    resultCard.classList.add(failed.length ? "invalid" : "valid");
+    const pending = unverified.length ? ` · ${unverified.length} not verified yet` : "";
+    if (!failed.length) {
+      if (verified.length === count) {
+        resultTitle.textContent = plural(count, "Signature is valid", "All signatures are valid");
+        const first = app.widgets[0];
+        resultSub.textContent = count === 1 ? first.signerCn || cnFromSigner(first.signer) : `${count} signatures`;
+      } else {
+        resultTitle.textContent = plural(verified.length, "Verified signature is valid", "Verified signatures are valid");
+        resultSub.textContent = `${verified.length} of ${count} verified${pending}`;
+      }
     } else {
       resultTitle.textContent =
         count === 1
           ? "Signature has problems"
-          : `${failed.length} of ${count} signatures ${plural(failed.length, "has", "have")} problems`;
-      const reason = failureReasonOf(app.widgets);
-      resultSub.textContent = reason ? `Reason: ${reason}.` : "";
-      fillHint(resultHint, failed.find((w) => w.hint)?.hint || null);
+          : verified.length === 1
+            ? "Verified signature has problems"
+            : `${failed.length} of ${verified.length} verified signatures ${plural(failed.length, "has", "have")} problems`;
+      const reason = failureReasonOf(failed.map((i) => app.widgets[i]));
+      resultSub.textContent = `${reason ? `Reason: ${reason}.` : ""}${pending}`;
+      fillHint(resultHint, failed.map((i) => app.widgets[i]).find((w) => w.hint)?.hint || null);
     }
+  }
+
+  // The one action button. It never hides (that would move Print).
+  if (!unverified.length) {
+    verifyBtn.textContent = count === 1 ? "Verified" : "All verified";
+    verifyBtn.disabled = true;
+    verifyBtn.title = count === 1 ? "The signature is already verified" : "All signatures are already verified";
+  } else if (unverified.length === 1) {
+    // One left (or a single-signature PDF such as e-Aadhaar): no ticking needed.
+    verifyBtn.textContent = count === 1 ? "Verify signature" : `Verify signature ${unverified[0] + 1}`;
+    verifyBtn.disabled = app.validating;
+    verifyBtn.title = "";
+  } else {
+    const picked = unverified.filter((i) => app.selected.has(i)).length;
+    verifyBtn.textContent =
+      picked === unverified.length ? `Verify all (${picked})` : `Verify selected (${picked})`;
+    verifyBtn.disabled = app.validating || picked === 0;
+    verifyBtn.title = picked === 0 ? "Tick a signature to verify" : "";
   }
   renderSigList();
 }
 
 const STATUS_WORDS = { pending: "Not verified", valid: "Valid", invalid: "Has problems" };
 
+/** "2026-08-30 00:04" from the server's signing time (seconds and offset
+ *  dropped to fit one line; the full time is in the row's tooltip). */
+function formatShortTime(raw) {
+  const m = String(raw || "").match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+  return m ? `${m[1]} ${m[2]}` : null;
+}
+
 function renderSigList() {
   const count = app.widgets.length;
+  const unverified = unverifiedIndices();
+  // Checkboxes only while there is a choice to make (two or more left).
+  const checkable = unverified.length > 1;
   sigListSummary.textContent = `Signatures (${count})`;
+  // "Select all" only makes sense with two or more signatures left to verify.
+  // On a multi-signature PDF its line keeps its space (just invisible) so the
+  // buttons below never move.
+  selectAllRow.hidden = count < 2;
+  selectAllRow.classList.toggle("is-idle", unverified.length < 2);
+  const picked = unverified.filter((i) => app.selected.has(i)).length;
+  selectAll.checked = unverified.length > 0 && picked === unverified.length;
+  selectAll.indeterminate = picked > 0 && picked < unverified.length;
+  selectAll.disabled = app.validating;
+
   sigList.replaceChildren(
     ...app.widgets.map((widget, index) => {
-      const status = !app.validated ? "pending" : widget.valid ? "valid" : "invalid";
+      const status = !app.verified.has(index) ? "pending" : widget.valid ? "valid" : "invalid";
       const item = document.createElement("li");
+      item.className = "sig-row";
+
+      // One fixed slot in front of every row: a checkbox while there is a
+      // choice to make, the status icon otherwise. Rows never change width.
+      const lead = document.createElement("span");
+      lead.className = "sig-lead";
+      if (checkable && status === "pending") {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.className = "sig-check";
+        box.checked = app.selected.has(index);
+        box.disabled = app.validating;
+        box.setAttribute("aria-label", `Select signature ${index + 1} to verify`);
+        box.addEventListener("change", () => {
+          if (box.checked) app.selected.add(index);
+          else app.selected.delete(index);
+          renderPanel();
+        });
+        lead.appendChild(box);
+      } else {
+        const icon = document.createElement("span");
+        icon.className = `sig-status ${status}`;
+        icon.setAttribute("aria-hidden", "true");
+        lead.appendChild(icon);
+      }
+      item.appendChild(lead);
+
       const button = document.createElement("button");
       button.type = "button";
       button.className = `sig-item ${status}`;
       button.dataset.index = String(index);
 
-      const icon = document.createElement("span");
-      icon.className = "sig-status";
-      icon.setAttribute("aria-hidden", "true");
-      const main = document.createElement("span");
-      main.className = "sig-main";
+      // Always three single lines (name, page and time, action), so a row
+      // is the same height before and after verifying; long text ends in
+      // "…" and the full text is in the tooltip.
+      const word = document.createElement("span");
+      word.className = "visually-hidden";
+      word.textContent = `${STATUS_WORDS[status]}: `;
       const name = document.createElement("span");
       name.className = "sig-name";
       const meta = document.createElement("span");
       meta.className = "sig-meta";
+      const action = document.createElement("span");
+      action.className = "sig-action";
       const page = `page ${widget.pageIndex + 1}`;
-      const word = document.createElement("span");
-      word.className = "visually-hidden";
-      word.textContent = `${STATUS_WORDS[status]}: `;
+      const tip = [];
 
       if (status === "pending") {
         // Before verifying we don't know who signed: no name (a forged
         // certificate can claim any name).
         name.textContent = `Signature ${index + 1}`;
         meta.textContent = page;
+        action.textContent = "Click to show it on the page";
+        tip.push(`Signature ${index + 1}`, page);
       } else {
         // The name is shown only for a signature that passed.
-        name.textContent =
-          status === "valid" ? widget.signerCn || cnFromSigner(widget.signer) : "Signer not verified";
-        const time = formatDisplayTime(widget.signingTime);
-        meta.textContent = time === "Unknown" ? page : `${page} · ${time}`;
+        const who = status === "valid" ? widget.signerCn || cnFromSigner(widget.signer) : "Signer not verified";
+        name.textContent = who;
+        const short = formatShortTime(widget.signingTime);
+        meta.textContent = short ? `${page} · ${short}` : page;
+        const full = formatDisplayTime(widget.signingTime);
+        tip.push(who, full === "Unknown" ? page : `${page} · signed ${full}`);
+        if (status === "invalid" && widget.failureReason) {
+          action.textContent = widget.failureReason;
+          action.classList.add("sig-reason");
+          tip.push(widget.failureReason);
+        } else {
+          action.textContent = "Click to see details";
+        }
+        tip.push("Click to see details");
       }
-      main.append(word, name, meta);
-      if (status === "invalid" && widget.failureReason) {
-        const reason = document.createElement("span");
-        reason.className = "sig-reason";
-        reason.textContent = widget.failureReason;
-        main.appendChild(reason);
-      }
-      button.append(icon, main);
+      button.title = tip.join("\n");
+      const main = document.createElement("span");
+      main.className = "sig-main";
+      main.append(word, name, meta, action);
+      const go = document.createElement("span");
+      go.className = "sig-go";
+      go.setAttribute("aria-hidden", "true");
+      go.textContent = "›";
+      button.append(main, go);
       button.addEventListener("click", () => onSigItem(index, button));
       item.appendChild(button);
       return item;
@@ -727,12 +881,13 @@ function renderSigList() {
   );
 }
 
-/** Scroll to a signature, flash its box (or its page), then show its details once verified. */
+/** Scroll to a signature and flash its box (or its page); once it is
+ *  verified, also show its details. */
 function onSigItem(index, button) {
   const widget = app.widgets[index];
   if (!widget) return;
   scrollToWidget(widget);
-  if (app.validated && app.lastValidation) {
+  if (app.verified.has(index) && app.lastValidation) {
     showValidationModal(app.lastValidation, { trigger: button, focusIndex: index });
   }
 }
@@ -741,7 +896,6 @@ function scrollToWidget(widget) {
   const sheet = app.sheets.find((s) => s.pageIndex === widget.pageIndex);
   if (!sheet) return;
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  sheet.wrap.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
   sheet.wrap.querySelectorAll(".sig-flash").forEach((el) => el.remove());
   const flash = document.createElement("div");
   flash.className = "sig-flash";
@@ -757,6 +911,10 @@ function scrollToWidget(widget) {
     flash.classList.add("whole-page");
   }
   sheet.wrap.appendChild(flash);
+  // Scroll to the box itself (a page can be taller than the window); for a
+  // signature without a box, to the top of its page.
+  const target = flash.classList.contains("whole-page") ? sheet.wrap : flash;
+  target.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: target === flash ? "center" : "start" });
   flash.addEventListener("animationend", () => flash.remove());
   // Reduced motion turns the animation off, so animationend never fires.
   setTimeout(() => flash.remove(), 2000);
@@ -772,6 +930,9 @@ async function openPreview(payload) {
   resetApp();
   app.sessionId = payload.sessionId;
   app.widgets = payload.widgets;
+
+  // Every signature starts ticked: one click verifies them all.
+  app.selected = new Set(app.widgets.map((_, i) => i));
 
   upload.hidden = true;
   workspace.hidden = false;
@@ -834,15 +995,16 @@ async function renderSheet(sheet) {
   const { ctx, viewport, page } = sheet;
   await page.render({ canvasContext: ctx, viewport }).promise;
 
-  if (!app.validated) {
+  if (!app.verified.size) {
     return;
   }
 
-  // Per signature: a tick where it passed, the PDF's own stamp where it didn't.
-  for (const widget of app.widgets) {
-    if (widget.pageIndex !== sheet.pageIndex) continue;
-    drawValidityMark(ctx, widget, viewport, widget.valid === true);
-  }
+  // Per signature: a tick where it was verified and passed, the PDF's own
+  // stamp everywhere else.
+  app.widgets.forEach((widget, index) => {
+    if (widget.pageIndex !== sheet.pageIndex) return;
+    drawValidityMark(ctx, widget, viewport, shownValid(index));
+  });
 }
 
 async function redrawAllSheets() {
@@ -853,35 +1015,40 @@ async function redrawAllSheets() {
 
 function bindSheetClicks(sheet) {
   const { canvas, viewport, pageIndex } = sheet;
+  // Clicking a ? stamp verifies that signature; once verified, it shows its details.
   canvas.addEventListener("click", async (e) => {
-    if (app.validated || app.validating) return;
-    if (!hitWidget(e, canvas, viewport, pageIndex)) return;
-    await runValidation(verifyBtn);
-  });
-  canvas.addEventListener("mousemove", (e) => {
-    if (app.validated || app.validating) {
-      canvas.classList.remove("sig-hit");
+    if (app.validating) return;
+    const index = hitWidget(e, canvas, viewport, pageIndex);
+    if (index < 0) return;
+    if (app.verified.has(index)) {
+      if (app.lastValidation) showValidationModal(app.lastValidation, { focusIndex: index });
       return;
     }
-    canvas.classList.toggle("sig-hit", hitWidget(e, canvas, viewport, pageIndex));
+    await runValidation([index], verifyBtn);
+  });
+  canvas.addEventListener("mousemove", (e) => {
+    canvas.classList.toggle("sig-hit", !app.validating && hitWidget(e, canvas, viewport, pageIndex) >= 0);
   });
 }
 
+/** Index of the signature under the pointer, or -1. A signature without a
+ *  visible box makes its whole page the target. */
 function hitWidget(event, canvas, viewport, pageIndex) {
-  const widgets = app.widgets.filter((w) => w.pageIndex === pageIndex);
-  if (!widgets.length) return false;
   const rect = canvas.getBoundingClientRect();
   const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
   const y = ((event.clientY - rect.top) / rect.height) * canvas.height;
-  for (const widget of widgets) {
-    // No visible box (invisible signature): the whole page is the target.
-    if (!hasVisibleBox(widget)) return true;
-    const box = widgetCanvasRect(widget, viewport);
-    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
-      return true;
+  let pageTarget = -1;
+  for (let i = 0; i < app.widgets.length; i++) {
+    const widget = app.widgets[i];
+    if (widget.pageIndex !== pageIndex) continue;
+    if (!hasVisibleBox(widget)) {
+      if (pageTarget < 0) pageTarget = i;
+      continue;
     }
+    const box = widgetCanvasRect(widget, viewport);
+    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return i;
   }
-  return false;
+  return pageTarget;
 }
 
 function hasVisibleBox(widget) {
@@ -905,8 +1072,10 @@ function widgetCanvasRect(widget, viewport) {
   };
 }
 
-async function runValidation(trigger) {
-  if (app.validating || app.validated || !app.sessionId) return;
+/** Verify the signatures at `indices` (the server checks them all; only
+ *  these are shown as verified). */
+async function runValidation(indices, trigger) {
+  if (app.validating || !app.sessionId || !indices.length) return;
   app.validating = true;
   app.verifyFailed = false;
   clearAlert();
@@ -930,22 +1099,26 @@ async function runValidation(trigger) {
     // The verdict applies as soon as it arrives and the popup opens on top
     // straight away; the ticks and the print copy follow once the pages are
     // ready (finishValidation), so a slow redraw can't reopen the popup.
-    applyValidation(payload);
-    showValidationModal(payload, { trigger });
+    applyValidation(payload, indices);
+    showValidationModal(payload, { trigger, focusIndex: indices.length === 1 && app.widgets.length > 1 ? indices[0] : null });
     finishValidation(sid);
   } catch (err) {
     if (app.sessionId !== sid) return;
     app.validating = false;
-    app.verifyFailed = !app.validated;
+    app.verifyFailed = !app.verified.size;
     renderPanel();
     showError(err);
   }
 }
 
-function applyValidation(payload) {
-  app.validated = true;
-  app.valid = Boolean(payload.valid);
+function applyValidation(payload, indices) {
   app.widgets = payload.widgets;
+  for (const i of indices) {
+    app.verified.add(i);
+    app.selected.delete(i);
+  }
+  app.validated = app.verified.size > 0;
+  app.valid = [...app.verified].every((i) => app.widgets[i].valid);
   app.lastValidation = payload;
   app.ticksReady = false;
   renderPanel();
@@ -965,6 +1138,7 @@ async function finishValidation(sid) {
   if (app.sessionId !== sid) return;
   app.ticksReady = true;
   updatePrintButton();
+  printNote.hidden = true;
   schedulePrintStore();
 }
 
@@ -995,8 +1169,10 @@ const REVOCATION_TEXT = {
   "not-checked": "Not checked (offline)",
 };
 
+/** The verified signatures' reports, each with its position in the PDF. */
 function reportsOf(payload) {
-  return payload.reports?.length ? payload.reports : payload.widgets.map((w) => w.report || w).filter(Boolean);
+  const all = payload.reports?.length ? payload.reports : payload.widgets.map((w) => w.report || w).filter(Boolean);
+  return all.map((r, index) => ({ ...r, index })).filter((r) => app.verified.has(r.index));
 }
 
 /** The hint as HTML, with the UIDAI site linked (everything else escaped). */
@@ -1020,8 +1196,9 @@ function buildValidationModalBody(payload) {
   const reports = reportsOf(payload);
 
   const sigBlocks = reports
-    .map((r, i) => {
-      const title = reports.length > 1 ? `Signature ${i + 1}` : "Digital signature";
+    .map((r) => {
+      const i = r.index;
+      const title = app.widgets.length > 1 ? `Signature ${i + 1}` : "Digital signature";
       const result = r.valid
         ? "Valid"
         : `Has problems${r.failureReason ? `: ${escapeHtml(r.failureReason)}` : ""}`;
@@ -1087,10 +1264,12 @@ function escapeHtml(text) {
 
 /** The control that opened the popup; focus goes back to it on close. */
 let modalTrigger = null;
+/** The signature the popup was opened at, for restoring focus to its row. */
+let modalIndex = null;
 
 function showValidationModal(payload, { trigger = null, focusIndex = null } = {}) {
-  const valid = Boolean(payload.valid);
   const reports = reportsOf(payload);
+  const valid = reports.every((r) => r.valid);
   const many = reports.length > 1;
   validationModalHeader.classList.toggle("valid", valid);
   validationModalHeader.classList.toggle("invalid", !valid);
@@ -1106,6 +1285,7 @@ function showValidationModal(payload, { trigger = null, focusIndex = null } = {}
   validationModalBody.innerHTML = buildValidationModalBody(payload);
   validationModalAction.textContent = valid ? "OK" : "Close";
   modalTrigger = trigger;
+  modalIndex = focusIndex;
   validationModal.hidden = false;
   validationModalBody.scrollTop = 0;
   if (focusIndex !== null) {
@@ -1127,7 +1307,10 @@ function closeValidationModal() {
   if (target?.isConnected) {
     target.focus({ preventScroll: true });
   } else if (!workspace.hidden) {
-    verifyBtn.focus({ preventScroll: true });
+    // The list is re-rendered on a verdict, so the row that opened the popup
+    // may be a new element: focus the same row, else Verify or the first row.
+    const row = sigList.querySelector(`.sig-item[data-index="${modalIndex ?? 0}"]`);
+    (verifyBtn.disabled ? row : verifyBtn)?.focus({ preventScroll: true });
   }
 }
 

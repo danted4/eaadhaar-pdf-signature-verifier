@@ -214,7 +214,7 @@ Steps **2–10** are the same on every platform (browser UI). Only **step 1** (s
 | **5** | Click **Preview** | Document opens with the **Signatures** panel on the right (above the page on narrow windows): "Not verified yet" |
 | **6** | Click **Verify signature** in the panel, or click the **yellow ?** signature box (lower left of the Aadhaar page) | Brief “Verifying…”, then the panel turns blue (valid) or red (problems) and a **verification popup** opens |
 | **7** | Read the popup (result, signer, signing time, CCA trust chain, revocation, how validation works) | UIDAI signer, **CCA India 2022** trust anchor, integrity checks |
-| **8** | Click **OK** (or **Close**). **Details** in the panel reopens the popup | Valid: green **“Signature valid”** tick on the document; problems: the reason in the panel |
+| **8** | Click **OK** (or **Close**). Clicking the signature in the panel reopens the popup | Valid: green **“Signature valid”** tick on the document; problems: the reason in the panel |
 | **9** | (Optional) Click **Print** in the panel for a paper copy | Print uses the on-screen view with the green tick overlay |
 | **10** | Stop the server with `Ctrl+C`, or click **Open another** to verify a different PDF | |
 
@@ -275,7 +275,7 @@ This is the same **kind** of check Adobe Acrobat performs for “Signature valid
 1. **Choose PDF**: your e-Aadhaar or another signed PDF  
 2. Enter the **PDF password** if asked (for e-Aadhaar: first 4 letters of the name in CAPITALS + birth year)  
 3. Click **Preview**: the document opens with the native **?** stamp from the file and the **Signatures** panel  
-4. Click **Verify signature** / **Verify all** in the panel, or **click the ?** signature area: the app validates locally  
+4. Click **Verify signature** in the panel (on a PDF with several signatures, tick the ones to check and click **Verify all** / **Verify selected**), or **click the ?** signature area: the app validates locally  
 5. The panel shows the result, the green **Signature valid** stamp is drawn on each signature that passed (canvas overlay only), and a details popup opens  
 6. **Print**: original file on disk is unchanged  
 
