@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import io
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pikepdf
@@ -536,8 +537,12 @@ def _revoked_by_stale_crl(cert, path, revinfo, roots, moment) -> bool:
     """
     for crl in revinfo["crls"]:
         try:
+            # One second past thisUpdate: pyhanko-certvalidator only counts an
+            # entry revoked strictly before the check time, and an entry may be
+            # dated exactly at thisUpdate.
             this_update = crl["tbs_cert_list"]["this_update"].native
-            asyncio.run(verify_crl(cert, path, _probe_context(roots, revinfo, this_update, crls=[crl])))
+            check_at = this_update + timedelta(seconds=1)
+            asyncio.run(verify_crl(cert, path, _probe_context(roots, revinfo, check_at, crls=[crl])))
         except RevokedError as exc:
             if exc.revocation_dt is not None and exc.revocation_dt <= moment:
                 return True

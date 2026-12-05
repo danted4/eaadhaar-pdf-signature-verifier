@@ -1,16 +1,18 @@
-# e-Aadhaar PDF Signature Verifier
+# Offline PDF Signature Verifier (previously e-Aadhaar PDF Signature Verifier)
 
-**Current release: [v2.3.7](https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.7)** · [Changelog](CHANGELOG.md)
+**Current release: [v3.0.0](https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v3.0.0)** · [Changelog](CHANGELOG.md)
 
-**Local e-Aadhaar (Aadhar) PDF digital signature validation**: pyHanko, CCA India 2022, Acrobat-style green tick. No upload. Not affiliated with UIDAI or Adobe.
+**Offline PDF digital signature validation for e-Aadhaar (Aadhar), DigiLocker, eSign and other Indian signed PDFs**: pyHanko, CCA India roots, Acrobat-style green tick. No upload. Not affiliated with UIDAI or Adobe.
 
-![A verified e-Aadhaar in the viewer: blue "Signed and all signatures are valid" bar and the green Signature valid tick on the document (personal details redacted)](docs/verified-2.3.6.jpg)
+*Screenshots from v2.3.6, before the Signatures panel replaced the top bar.*
 
-![Three steps: 1. Choose your e-Aadhaar, 2. Enter its password, 3. Click the ? to verify (verification details: UIDAI signer, CCA India 2022 trust anchor, integrity intact)](docs/steps-2.3.6.jpg)
+![A verified e-Aadhaar in v2.3.6: the green Signature valid tick on the document (personal details redacted)](docs/verified-2.3.6.jpg)
 
-Validate the **UIDAI digital signature** embedded in your downloaded e-Aadhaar PDF using India's **CCA PKI** trust roots. Everything runs **on your machine**. No cloud, no account.
+![Three steps in v2.3.6: 1. Choose your e-Aadhaar, 2. Enter its password, 3. Verify (verification details: UIDAI signer, CCA India 2022 trust anchor, integrity intact)](docs/steps-2.3.6.jpg)
 
-> **Keywords:** e-Aadhaar, Aadhaar, Aadhar, UIDAI, PDF signature, digital signature, PKCS#7, pyHanko, CCA India, India PKI, Acrobat alternative, green tick, offline verification.
+Validate the **digital signatures** in your e-Aadhaar, DigiLocker documents, eSign-signed PDFs and other PDFs signed with an Indian DSC, using India's **CCA PKI** trust roots. Everything runs **on your machine**. No cloud, no account.
+
+> **Keywords:** offline PDF signature verifier, e-Aadhaar, Aadhaar, Aadhar, UIDAI, DigiLocker, eSign, DSC, PDF signature, digital signature, PKCS#7, PAdES, pyHanko, CCA India, India PKI, Acrobat alternative, green tick, offline verification.
 
 ## Table of contents
 
@@ -25,6 +27,7 @@ Validate the **UIDAI digital signature** embedded in your downloaded e-Aadhaar P
   - [Part A: One-time install](#part-a-one-time-install)
   - [Part B: Verify in the browser (recommended)](#part-b-verify-in-the-browser-recommended)
   - [Part C: CLI smoke test (optional)](#part-c-cli-smoke-test-optional)
+  - [Other signed PDFs](#other-signed-pdfs)
   - [What “valid” means](#what-valid-means)
   - [Troubleshooting](#troubleshooting)
   - [Usage flow (diagram)](#usage-flow-diagram)
@@ -53,7 +56,7 @@ Photocopy shops and government workflows often use **Adobe Acrobat** to:
 
 That works, but Acrobat is **heavy**, often **paid**, and **overkill** if you only need signature validation and a correct validity mark. macOS Preview and most browsers show a **?** for Indian PKI signatures even when the document is **cryptographically valid**; they simply do not ship the **CCA India** root certificates or full Adobe-style signature rendering.
 
-This tool is a small, local alternative to Adobe Acrobat for Indian PKI–signed PDFs. It:
+This tool is a small, local alternative to Adobe Acrobat for Indian PKI–signed PDFs (e-Aadhaar, DigiLocker, eSign and other DSC-signed documents). It:
 
 - Performs the same **class of cryptographic checks** as Acrobat (via [pyHanko](https://github.com/MatthiasValvekens/pyHanko))  
 - Renders an **Acrobat-style green tick** overlay (tuned in the stamp lab)  
@@ -68,17 +71,17 @@ This tool is a small, local alternative to Adobe Acrobat for Indian PKI–signed
 - **Python 3.10+** (3.11 or 3.12 recommended)  
 - macOS, Linux, or Windows with a browser  
 - **Git** *(optional)*: only needed to `git clone` the repo. Without Git, download the source code directly:
-  1. Open the [latest release](https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/latest) and download **Source code (zip)**.
+  1. Open the [latest release](https://github.com/danted4/offline-pdf-signature-verifier/releases/latest) and download **Source code (zip)**.
   2. Extract it (on Windows: right-click → **Extract All**).
-  3. Open a terminal in the extracted folder, `eaadhaar-pdf-signature-verifier-<version>`, skip the `git clone` and `cd` steps below, and continue with setup.
+  3. Open a terminal in the extracted folder, `offline-pdf-signature-verifier-<version>`, skip the `git clone` and `cd` steps below, and continue with setup.
 
 ### macOS / Linux
 
 #### One-time setup
 
 ```bash
-git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git
-cd eaadhaar-pdf-signature-verifier
+git clone https://github.com/danted4/offline-pdf-signature-verifier.git
+cd offline-pdf-signature-verifier
 chmod +x setup.sh
 ./setup.sh
 ```
@@ -96,8 +99,8 @@ Use Command Prompt or PowerShell.
 #### One-time setup
 
 ```bat
-git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git
-cd eaadhaar-pdf-signature-verifier
+git clone https://github.com/danted4/offline-pdf-signature-verifier.git
+cd offline-pdf-signature-verifier
 setup.bat
 ```
 
@@ -107,13 +110,13 @@ setup.bat
 everify-app.bat
 ```
 
-Open **http://127.0.0.1:8765/** in your browser. Your terminal should show `e-Aadhaar PDF Signature Verifier at http://127.0.0.1:8765/`.
+Open **http://127.0.0.1:8765/** in your browser. Your terminal should show `PDF Signature Verifier at http://127.0.0.1:8765/`.
 
 ---
 
 ## Platform commands
 
-All commands assume you have already cloned the repo and are inside the `eaadhaar-pdf-signature-verifier` folder.
+All commands assume you have already cloned the repo and are inside the `offline-pdf-signature-verifier` folder.
 
 | Task | macOS | Linux | Windows |
 |------|-------|-------|---------|
@@ -128,8 +131,8 @@ All commands assume you have already cloned the repo and are inside the `eaadhaa
 ### macOS: full copy-paste
 
 ```bash
-git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git
-cd eaadhaar-pdf-signature-verifier
+git clone https://github.com/danted4/offline-pdf-signature-verifier.git
+cd offline-pdf-signature-verifier
 chmod +x setup.sh && ./setup.sh
 ./everify-app
 ```
@@ -137,8 +140,8 @@ chmod +x setup.sh && ./setup.sh
 ### Linux: full copy-paste
 
 ```bash
-git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git
-cd eaadhaar-pdf-signature-verifier
+git clone https://github.com/danted4/offline-pdf-signature-verifier.git
+cd offline-pdf-signature-verifier
 chmod +x setup.sh && ./setup.sh
 ./everify-app
 ```
@@ -148,8 +151,8 @@ chmod +x setup.sh && ./setup.sh
 Command Prompt or PowerShell:
 
 ```bat
-git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git
-cd eaadhaar-pdf-signature-verifier
+git clone https://github.com/danted4/offline-pdf-signature-verifier.git
+cd offline-pdf-signature-verifier
 setup.bat
 everify-app.bat
 ```
@@ -168,7 +171,7 @@ You need:
 2. The **PDF password** you chose when downloading (often your name in `CAPS` + birth year, e.g. `NAME1990`). This is **not** your Aadhaar number.
 3. A computer with **Python 3.10+** and a web browser.
 
-e-Aadhaar PDF Verifier checks the **digital signature** UIDAI embedded in that PDF. It does **not** log in to UIDAI or verify your identity online.
+PDF Signature Verifier checks the **digital signature** UIDAI embedded in that PDF. It does **not** log in to UIDAI or verify your identity online.
 
 ---
 
@@ -179,8 +182,8 @@ e-Aadhaar PDF Verifier checks the **digital signature** UIDAI embedded in that P
 | Step | What to do |
 |------|------------|
 | **1** | Open a terminal |
-| **2** | Clone the repo: `git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git` |
-| **3** | Enter the folder: `cd eaadhaar-pdf-signature-verifier` |
+| **2** | Clone the repo: `git clone https://github.com/danted4/offline-pdf-signature-verifier.git` |
+| **3** | Enter the folder: `cd offline-pdf-signature-verifier` |
 | **4** | Run setup: `chmod +x setup.sh && ./setup.sh` |
 | **5** | Wait until you see **“Setup complete”** |
 
@@ -189,8 +192,8 @@ e-Aadhaar PDF Verifier checks the **digital signature** UIDAI embedded in that P
 | Step | What to do |
 |------|------------|
 | **1** | Open Command Prompt or PowerShell |
-| **2** | Clone the repo: `git clone https://github.com/danted4/eaadhaar-pdf-signature-verifier.git` |
-| **3** | Enter the folder: `cd eaadhaar-pdf-signature-verifier` |
+| **2** | Clone the repo: `git clone https://github.com/danted4/offline-pdf-signature-verifier.git` |
+| **3** | Enter the folder: `cd offline-pdf-signature-verifier` |
 | **4** | Run setup: `setup.bat` |
 | **5** | Wait until you see **“Setup complete”** |
 
@@ -208,11 +211,11 @@ Steps **2–10** are the same on every platform (browser UI). Only **step 1** (s
 | **2** | Open **http://127.0.0.1:8765/** in Chrome, Firefox, or Safari | Upload screen |
 | **3** | Click **Choose PDF** and select your e-Aadhaar `.pdf` file | File name appears in the **PDF file** field; the app checks (in the browser) whether it needs a password |
 | **4** | Type the **PDF password** (first 4 letters of the name in CAPITALS + birth year, e.g. `NAME1990`) | The **Password** field is enabled only when the PDF needs one; otherwise it says no password is needed |
-| **5** | Click **Preview** | Document opens; brown bar asks you to click the **?** mark to verify |
-| **6** | Find the **yellow ?** signature box (lower left of the Aadhaar page) and **click it** | Brief “Verifying signature…” then a **verification popup** |
-| **7** | Read the popup (signer, signing time, CCA trust chain, how validation works) | UIDAI signer, **CCA India 2022** trust anchor, integrity checks |
-| **8** | If valid → click **OK**. If invalid → click **Close** | Valid: blue bar + green **“Signature valid”** tick on the document |
-| **9** | (Optional) Click **Print** for a paper copy | Print uses the on-screen view with the green tick overlay |
+| **5** | Click **Preview** | Document opens with the **Signatures** panel on the right (above the page on narrow windows): "Not verified yet" |
+| **6** | Click **Verify signature** in the panel, or click the **yellow ?** signature box (lower left of the Aadhaar page) | Brief “Verifying…”, then the panel turns blue (valid) or red (problems) and a **verification popup** opens |
+| **7** | Read the popup (result, signer, signing time, CCA trust chain, revocation, how validation works) | UIDAI signer, **CCA India 2022** trust anchor, integrity checks |
+| **8** | Click **OK** (or **Close**). Clicking the signature in the panel reopens the popup | Valid: green **“Signature valid”** tick on the document; problems: the reason in the panel |
+| **9** | (Optional) Click **Print** in the panel for a paper copy | Print uses the on-screen view with the green tick overlay |
 | **10** | Stop the server with `Ctrl+C`, or click **Open another** to verify a different PDF | |
 
 **Important:** The green tick is drawn **on screen only** for preview/print. Your original PDF file on disk is **never modified**.
@@ -226,15 +229,29 @@ Steps **2–10** are the same on every platform (browser UI). Only **step 1** (s
 **macOS / Linux:** `.venv/bin/python verify_pdf.py ~/Downloads/EAadhaar_xxxx.pdf -p YOUR_PASSWORD`  
 **Windows:** `.venv\Scripts\python verify_pdf.py C:\Users\You\Downloads\EAadhaar_xxxx.pdf -p YOUR_PASSWORD`
 
-Success ends with **`Bottom line: VALID`**.
+Success ends with **`Bottom line: VALID`**, after a short summary for each signature (verdict, reason, revocation). The CLI was called `verify_aadhaar.py` before v3.0.0.
+
+---
+
+### Other signed PDFs
+
+The same steps work for any PDF signed under India's CCA: DigiLocker documents, eSign-signed PDFs, income tax and GST acknowledgements, and PDFs signed with a DSC token. Skip the password if the PDF has none (the app detects this in the browser).
+
+- **Several signatures:** the Signatures panel lists each one. Click an item to jump to it on the page; after verifying it also opens that signature's details. Each signature that passes gets its own tick; one that fails keeps the PDF's own stamp.
+- **Older documents:** if a signature's certificate has since expired but the PDF carries a **trusted timestamp** from while it was valid, it is checked as of that timestamp and stays valid. Without a timestamp (every e-Aadhaar), it is checked as of today.
+- **Signers outside India's CCA** (for example EU or commercial certificate authorities) are reported as "does not chain to a bundled CCA India root".
 
 ---
 
 ### What “valid” means
 
 - UIDAI’s certificate signed the PDF and the signature **has not been tampered with**
-- The certificate chain reaches **CCA India 2022** (India’s root CA), using roots bundled in this project
-- The **date on the stamp** is when UIDAI signed the file, **not** when you ran e-Aadhaar PDF Verifier
+- The certificate chain reaches a **CCA India** root (India’s root CA), using roots bundled in this project
+- The certificates are valid today (or, for a PDF with a trusted timestamp, were valid when it was signed)
+- Revocation is **not checked online**; it is checked only when the PDF carries its own revocation data (the popup says which)
+- The **date on the stamp** is when UIDAI signed the file, **not** when you ran PDF Signature Verifier
+
+An expired UIDAI certificate is reported with a hint to download a fresh e-Aadhaar: a new download is signed with UIDAI's current certificate.
 
 This is the same **kind** of check Adobe Acrobat performs for “Signature valid” on an e-Aadhaar PDF.
 
@@ -248,43 +265,43 @@ This is the same **kind** of check Adobe Acrobat performs for “Signature valid
 | `python3` / `python` not found | Install 3.10+ from [python.org/downloads](https://www.python.org/downloads/); setup tries `python3` then `python` | Same; tick **Add python.exe to PATH** |
 | `PDF is password-protected` / wrong password | Use UIDAI download password, not Aadhaar number | Same |
 | `No digital signature found` | File may not be a signed e-Aadhaar PDF | Same |
-| Preview shows `?` but won’t turn green | Click the signature box; read popup for **INVALID** | Same |
-| macOS Preview shows `?` | Expected; use e-Aadhaar PDF Verifier instead | N/A |
+| Preview shows `?` but won’t turn green | Click **Verify signature** in the panel (or the signature box); read the reason in the panel or popup | Same |
+| macOS Preview shows `?` | Expected; use PDF Signature Verifier instead | N/A |
 
 ---
 
 ### Usage flow (diagram)
 
-1. **Choose PDF**: your password-protected e-Aadhaar file  
-2. Enter the **PDF password** if asked (first 4 letters of the name in CAPITALS + birth year)  
-3. Click **Preview**: the document opens with the native **?** stamp from the file  
-4. **Click the ?** signature area: e-Aadhaar PDF Verifier validates locally and shows a details popup  
-5. Click **OK**: the green **Signature valid** stamp is drawn (canvas overlay only)  
+1. **Choose PDF**: your e-Aadhaar or another signed PDF  
+2. Enter the **PDF password** if asked (for e-Aadhaar: first 4 letters of the name in CAPITALS + birth year)  
+3. Click **Preview**: the document opens with the native **?** stamp from the file and the **Signatures** panel  
+4. Click **Verify signature** in the panel (on a PDF with several signatures, tick the ones to check and click **Verify all** / **Verify selected**), or **click the ?** signature area: the app validates locally  
+5. The panel shows the result, the green **Signature valid** stamp is drawn on each signature that passed (canvas overlay only), and a details popup opens  
 6. **Print**: original file on disk is unchanged  
 
 ```mermaid
 flowchart LR
-  A[Choose PDF + password] --> B[Preview]
+  A[Choose PDF + password] --> B[Preview + Signatures panel]
   B --> C[Native ? stamp from PDF]
-  C --> D[Click signature]
+  C --> D[Click ? or Verify ticked signatures]
   D --> E[Local pyHanko validation]
   E --> F{Valid?}
-  F -->|Yes| G[Details popup → OK]
-  G --> H[Green tick overlay]
-  F -->|No| I[Details popup → Close]
-  H --> J[Print / save screenshot]
+  F -->|Yes| G[Panel turns blue + green tick]
+  F -->|No| I[Panel turns red + reason]
+  G --> J[Details popup / green Print]
+  I --> J
 ```
 
 ---
 
 ## How validation works
 
-e-Aadhaar PDF Verifier is **not** UIDAI authentication (no OTP, no biometric API, no Aadhaar number lookup). It only verifies the **embedded digital signature** on a PDF you already have.
+PDF Signature Verifier is **not** UIDAI authentication (no OTP, no biometric API, no Aadhaar number lookup). It only verifies the **embedded digital signature** on a PDF you already have.
 
 ```mermaid
 sequenceDiagram
   participant U as Your browser
-  participant S as e-Aadhaar PDF Verifier server (localhost)
+  participant S as PDF Signature Verifier server (localhost)
   participant P as pyHanko
   participant C as CCA India roots
 
@@ -292,42 +309,41 @@ sequenceDiagram
   S->>S: Decrypt in memory for display only
   S-->>U: PDF pages + signature widget position
 
-  U->>S: Click ? → validate
+  U->>S: Click ? / Verify → validate
   S->>P: Validate original file bytes
-  P->>P: Extract PKCS#7 signature
-  P->>P: Verify SHA-256 digest + RSA signature
-  P->>C: Build chain to CCA India 2022 root
-  P-->>S: VALID / INVALID + signer time
-  S-->>U: Report popup + widget metadata
-  U->>U: Draw green tick overlay if valid
+  P->>P: Extract each PKCS#7 signature
+  P->>P: Verify digest + signature
+  P->>C: Build chain to a CCA India root
+  P-->>S: VALID / INVALID per signature (+ timestamp, embedded revocation)
+  S-->>U: Report popup + panel + widget metadata
+  U->>U: Draw green tick on each valid signature
 ```
 
 ### Checks performed (same family as Acrobat)
 
 | Check | Meaning |
 |--------|---------|
-| **Digest integrity** | SHA-256 hash of the signed byte ranges matches the signature |
-| **Signature mechanism** | RSA (PKCS#1 v1.5) over the digest |
-| **Certificate chain** | Signer cert → intermediates → **CCA India 2022** trust anchor |
-| **Coverage** | Signature covers the entire file (no disallowed changes) |
-| **Signing time** | Timestamp **reported by the signer** at signing (shown on the stamp) |
+| **Digest integrity** | The hash of the signed byte ranges matches the signature (e-Aadhaar: SHA-256) |
+| **Signature mechanism** | The signer's algorithm over the digest (e-Aadhaar: RSA PKCS#1 v1.5) |
+| **Certificate chain** | Signer cert → intermediates → a bundled **CCA India** trust anchor |
+| **Certificate dates** | Valid now, or at a **trusted timestamp** in the signature when the only problem is an expired certificate |
+| **Revocation** | Checked only against revocation data embedded in the PDF; nothing is fetched online |
+| **Coverage** | Signature covers the document (no disallowed changes) |
+| **Signing time** | Time **reported by the signer** at signing (shown on the stamp) |
 
-The date on the green stamp is **when UIDAI signed the PDF**, not when you ran e-Aadhaar PDF Verifier.
+The date on the green stamp is **when UIDAI signed the PDF**, not when you ran PDF Signature Verifier.
 
-Trust roots shipped with this project (under `certs/`):
-
-- `certs/CCAIndia2022.cer`  
-- `certs/CCAIndia2022SPL.cer`  
-
-Public certificates from [India PKI / CCA](https://cca.gov.in/root_certificate.html).
+Trust roots shipped with this project are listed with their source and SHA-256 in [`certs/README.md`](certs/README.md): CCA India 2022 and 2022 SPL (current), and the expired CCA India 2014 and 2011 for older timestamped documents. Public certificates from [India PKI / CCA](https://cca.gov.in/root_certificate.html).
 
 ---
 
 ## Acrobat comparison
 
-| | Adobe Acrobat | e-Aadhaar PDF Verifier |
+| | Adobe Acrobat | PDF Signature Verifier |
 |---|---------------|---------|
 | Validates Indian PKI / UIDAI chain | Yes | Yes (pyHanko + CCA roots) |
+| Other trust lists (Adobe AATL, EU) | Yes | No (CCA India roots only) |
+| Online revocation checks | Yes | No (embedded revocation data only) |
 | Green “Signature valid” appearance | Yes | Yes (custom renderer, stamp lab tuned) |
 | Modifies original PDF | No (validation is read-only) | No (overlay is canvas-only) |
 | Install size / cost | Large, often subscription | Small Python app, MIT license |
@@ -347,13 +363,13 @@ The interactive stamp tuning lab (`prototype/`) is **local development only** an
 ## Project layout
 
 ```
-eaadhaar-pdf-signature-verifier/
+offline-pdf-signature-verifier/
 ├── app/
 │   ├── server.py          # Local HTTP server (127.0.0.1:8765)
 │   ├── verify.py          # pyHanko validation + widget geometry
 │   ├── stamp-config.default.json
 │   └── static/            # Viewer UI, stamp renderer, vendored pdf.js 3.11.174
-├── certs/                 # India PKI trust roots (public)
+├── certs/                 # India PKI trust roots (public; see certs/README.md)
 ├── everify-app            # Launch viewer (macOS / Linux)
 ├── everify-app.bat        # Launch viewer (Windows)
 ├── setup.sh               # One-time setup (macOS / Linux)
@@ -381,9 +397,9 @@ eaadhaar-pdf-signature-verifier/
 
 **Not legal advice.** Read and adapt for your use case.
 
-- **No affiliation**: e-Aadhaar PDF Verifier is **not** affiliated with, endorsed by, or maintained by **UIDAI** (Unique Identification Authority of India), **Adobe**, **CCA India**, or any government body.  
+- **No affiliation**: PDF Signature Verifier is **not** affiliated with, endorsed by, or maintained by **UIDAI** (Unique Identification Authority of India), **Adobe**, **CCA India**, or any government body.  
 - **Not UIDAI authentication**: this tool does **not** perform Aadhaar authentication, e-KYC, or identity verification against UIDAI services. It only checks the **digital signature** on a PDF file you provide.  
-- **No official status**: a green tick in e-Aadhaar PDF Verifier means **cryptographic validation succeeded locally**; it does not replace official processes where a specific authority or format is required.  
+- **No official status**: a green tick in PDF Signature Verifier means **cryptographic validation succeeded locally**; it does not replace official processes where a specific authority or format is required.  
 - **Trademarks**: “Aadhaar”, “UIDAI”, “Adobe”, and “Acrobat” are trademarks of their respective owners. Use of those names here is **descriptive** (identifying the document type and comparison), not as branding or endorsement.  
 - **Aadhaar logo**: do not use the UIDAI/Aadhaar logo in forks or derivatives without **written permission** from UIDAI.  
 - **Your responsibility**: you are responsible for lawful handling of identity documents, passwords, and printed copies. Comply with applicable law (including India's IT Act and Aadhaar-related regulations) and organisational policies.  
@@ -393,7 +409,7 @@ eaadhaar-pdf-signature-verifier/
 
 ## Contributing
 
-Issues and PRs welcome. Report problems on [GitHub issues](https://github.com/danted4/eaadhaar-pdf-signature-verifier/issues) or talk about them on [Discord](https://discord.gg/m2DGuDDx3b) (the app's top strip links both). Please **never** attach or share your e-Aadhaar PDF, its password, your Aadhaar number, or screenshots or photos of the document, in issues, on Discord or in commits. Send the app version, your OS and browser, and the exact message the app showed instead.
+Issues and PRs welcome. Report problems on [GitHub issues](https://github.com/danted4/offline-pdf-signature-verifier/issues) or talk about them on [Discord](https://discord.gg/m2DGuDDx3b) (the app's top strip links both). Please **never** attach or share your e-Aadhaar PDF (or any other signed document of yours), its password, your Aadhaar number, or screenshots or photos of the document, in issues, on Discord or in commits. Send the app version, your OS and browser, and the exact message the app showed instead.
 
 After `./setup.sh` (or `setup.bat`), run:
 
@@ -403,7 +419,7 @@ After `./setup.sh` (or `setup.bat`), run:
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Latest: **v2.3.7**.
+See [CHANGELOG.md](CHANGELOG.md). Latest: **v3.0.0**.
 
 ---
 
@@ -415,4 +431,4 @@ See [CHANGELOG.md](CHANGELOG.md). Latest: **v2.3.7**.
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=danted4/eaadhaar-pdf-signature-verifier&type=Date)](https://star-history.com/#danted4/eaadhaar-pdf-signature-verifier&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=danted4/offline-pdf-signature-verifier&type=Date)](https://star-history.com/#danted4/offline-pdf-signature-verifier&Date)

@@ -5,10 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-05
+
+Renamed **PDF Signature Verifier** (repository `offline-pdf-signature-verifier`, previously `eaadhaar-pdf-signature-verifier`): it now verifies any PDF signed under India's CCA, such as DigiLocker documents, eSign-signed PDFs and DSC-signed filings, as well as e-Aadhaar.
 
 ### Added
 
+- A **Signatures panel** on the right (above the pages on narrow windows). It holds the result card (not verified yet, verifying, valid, problems, couldn't verify), the list of signatures, one **Verify** button, Print, Open another and a messages box for app errors. Verifying from the keyboard is now possible
+- Each signature has a checkbox, with **Select all** when there are several; the button verifies the ticked ones ("Verify all (2)", "Verify selected (1)", or "Verify signature" for a single-signature PDF such as e-Aadhaar, which has no checkbox). Clicking a ? stamp on the page verifies just that signature. A long list scrolls so the buttons stay in view
+- Each signature row scrolls to its stamp and highlights it; once verified it says "Click to see details" and opens that signature's details. The signer's name is shown only for a signature that passed
+- Print turns green once a verified signature is valid. Before that, hovering it says to verify first, and clicking it highlights the signatures and the Verify button
+- The popup shows each signature's result, what to do (for an expired UIDAI certificate), the time it was checked as of, and whether revocation was checked
+- The danted4 byline in the top strip: "v3.0.0 · by danted4", where the version links to its release notes and danted4 to the GitHub profile
 - Signatures with a trusted timestamp are checked as of the timestamp's time when the only problem is an expired certificate, so a document signed while its certificate was valid stays valid. Signatures without a timestamp (every e-Aadhaar) are still checked as of today
 - Revocation data embedded in a PDF (its DSS, Adobe's revocation archive or the signature's CRLs) is used to check the signer certificate when present, without going online. Each signature reports whether revocation was checked. With a trusted timestamp, revocation is judged as of the timestamp. Data that can't be used never turns a valid signature invalid, but a correctly signed revocation list that lists the signer always does, however old it is
 - For a genuine UIDAI signature whose certificate has expired, a hint to download a fresh e-Aadhaar, which is signed with the current certificate
@@ -19,12 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** the CLI `verify_aadhaar.py` is renamed `verify_pdf.py`
 - Each signature in a PDF gets its own verdict in the report; one bad signature no longer hides which others are fine
+- The green tick is drawn on each signature that passed, so a PDF with one failing signature still shows ticks on the good ones (screen and print). Single-signature PDFs such as e-Aadhaar look exactly as before
+- The verdict applies as soon as verification finishes, not when the popup is closed; closing the popup returns focus to where you were
+- Pages scale down to fit narrower windows instead of overflowing
+- New name in the top strip and tab ("PDF Signature Verifier"), upload card ("Open a signed PDF") and README; the e-Aadhaar walkthrough stays. The password hint says it is the e-Aadhaar format
+- The popup no longer claims every signature is RSA or that the only root is CCA India 2022
 
 ### Fixed
 
 - An expired root certificate no longer validates anything as of today: a root's own validity dates are now enforced (this mattered once the expired roots were bundled)
 - A forged certificate that only copies a trusted issuer's name no longer gets the trust anchor named or the UIDAI hint when it is also expired
 - A PDF with a document timestamp (a /DocTimeStamp next to the signatures) is verified instead of failing with an internal error
+
+### Removed
+
+- The coloured document bar (its verdict, messages and buttons moved to the Signatures panel) and the "Local validation · original PDF unchanged" pill
 
 ## [2.3.7] - 2026-12-04
 
@@ -175,11 +192,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Legacy `everify.py` monolithic entry point (use `./everify-app` instead)
 - Prototype stamp lab from the public repository (local dev only, gitignored)
 
-[2.3.7]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.7
-[2.3.6]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.6
-[2.3.5]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.5
-[2.3.4]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.4
-[2.3.3]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.3
-[2.3.2]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.2
-[2.3.1]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v2.3.1
-[1.0.0]: https://github.com/danted4/eaadhaar-pdf-signature-verifier/releases/tag/v1.0.0
+[3.0.0]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v3.0.0
+[2.3.7]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.7
+[2.3.6]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.6
+[2.3.5]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.5
+[2.3.4]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.4
+[2.3.3]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.3
+[2.3.2]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.2
+[2.3.1]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v2.3.1
+[1.0.0]: https://github.com/danted4/offline-pdf-signature-verifier/releases/tag/v1.0.0
